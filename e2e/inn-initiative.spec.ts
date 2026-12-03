@@ -32,7 +32,12 @@ test('the GM starts initiative and a player ends their turn across live views', 
 
     await guide.reload();
     await expect(initiative).toContainText('Round 2 · Unrevealed turn');
+    // The GM polls independently from the Guide and needs the new command version.
+    await expect(gm).toContainText('Round 2 · Concealed Loft Keeper’s turn');
+    const ended = page.waitForResponse(response => response.request().method() === 'POST' &&
+      response.url().endsWith('/api/inn-session/commands'));
     await gm.getByRole('button', { name: 'End encounter' }).click();
+    expect(await (await ended).json()).toEqual({ result: 'applied' });
     await expect(initiative).toHaveCount(0);
     await expect(guide.getByRole('button', { name: 'Move token' })).toBeEnabled();
   } finally {
