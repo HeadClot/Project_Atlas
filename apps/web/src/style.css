@@ -57,7 +57,7 @@ main > p, .map-status {
   gap: 4px;
 }
 
-button, select {
+button, select, input {
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid #67776f;
@@ -65,6 +65,27 @@ button, select {
   background: #253438;
   color: inherit;
   font: inherit;
+}
+
+a {
+  color: #bce1cb;
+}
+
+.play-link {
+  display: inline-block;
+  margin-top: 14px;
+}
+
+.seat-links, .inn p + button {
+  margin-top: 12px;
+}
+
+input[type="number"] {
+  width: 6rem;
+}
+
+form.map-controls {
+  align-items: end;
 }
 
 button[aria-pressed="true"] {

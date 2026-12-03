@@ -1,0 +1,239 @@
+import { innCommandResponse, innSessionLinks, innSessionView } from '@atlas/protocol';
+import type { innCommand } from '@atlas/protocol';
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { floorLabels, InnMap } from './inn-demo.tsx';
+
+type SessionView = ReturnType<typeof innSessionView.parse>;
+type SessionLinks = ReturnType<typeof innSessionLinks.parse>;
+type Command = ReturnType<typeof innCommand.parse>;
+type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'destinationId'>
+  | Pick<Extract<Command, { type: 'damage-wall' }>, 'type' | 'wallId' | 'damage'>;
+
+const seatLabels = { gm: 'GM', scout: 'Scout player', guide: 'Guide player', display: 'Table display' };
+const roleLabels = { gm: 'GM', player: 'Player', display: 'Table display' };
+const outcomes = {
+  applied: 'Action applied.',
+  stale: 'The table changed. Review the updated map and choose your action again.',
+  unavailable: 'That action is unavailable.',
+  conflict: 'This action ID already belongs to a different action.',
+};
+
+function sessionHref(token: string) {
+  return `/inn#${token}`;
+}
+
+export function InnSession() {
+  const [token, setToken] = useState(() => window.location.hash.slice(1));
+  const [links, setLinks] = useState<SessionLinks>();
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    function followLink() {
+      setToken(window.location.hash.slice(1));
+    }
+    window.addEventListener('hashchange', followLink);
+    return () => window.removeEventListener('hashchange', followLink);
+  }, []);
+
+  async function start() {
+    setStarting(true);
+    setError('');
+    try {
+      const response = await fetch('/api/inn-sessions', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+      });
+      if (!response.ok) throw new Error('Session creation failed');
+      const created = innSessionLinks.parse(await response.json());
+      window.history.replaceState(null, '', sessionHref(created.gm));
+      setLinks(created);
+      setToken(created.gm);
+    } catch {
+      setError('The host could not start an inn session. Try again.');
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  return (
+    <>
+      <a href="/">Back to Project Atlas</a>
+      {token ? <LiveInn key={token} token={token} links={token === links?.gm ? links : undefined} /> : (
+        <section className="inn" aria-labelledby="inn-lobby">
+          <h2 id="inn-lobby">Play the inn</h2>
+          <p>Start as GM and share seat links with the Scout, Guide, and table display.</p>
+          <button type="button" onClick={() => void start()} disabled={starting}>
+            {starting ? 'Starting…' : 'Start inn session'}
+          </button>
+          {error && <p role="alert">{error}</p>}
+        </section>
+      )}
+    </>
+  );
+}
+
+function LiveInn({ token, links }: { token: string; links?: SessionLinks }) {
+  const [view, setView] = useState<SessionView>();
+  const [connection, setConnection] = useState('Connecting to the host…');
+  const [connected, setConnected] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [floorChoice, setFloorChoice] = useState<{ actorFloor: string; floor: string }>();
+  const [pending, setPending] = useState<Command>();
+  const [sending, setSending] = useState(false);
+  const [actionStatus, setActionStatus] = useState('');
+  const [actorChoice, setActorChoice] = useState('');
+  const [destinationChoice, setDestinationChoice] = useState('');
+  const [wallChoice, setWallChoice] = useState('stone-south');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: number | undefined;
+    async function load() {
+      try {
+        const response = await fetch('/api/inn-session', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        });
+        if (response.status === 401 && !controller.signal.aborted) {
+          setView(undefined);
+          setConnected(false);
+          setConnection('This session link is unavailable.');
+          return;
+        }
+        if (!response.ok) throw new Error('Session request failed');
+        const latest = innSessionView.parse(await response.json());
+        if (controller.signal.aborted) return;
+        setView(current => current?.viewVersion === latest.viewVersion ? current : latest);
+        setConnected(true);
+        setConnection(`Connected as ${roleLabels[latest.role]}.`);
+      } catch {
+        if (controller.signal.aborted) return;
+        setConnected(false);
+        setConnection('Host unavailable. Reconnecting…');
+      }
+      timer = window.setTimeout(() => void load(), 1000);
+    }
+    void load();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [refresh, token]);
+
+  async function send(command: Command) {
+    setPending(command);
+    setSending(true);
+    setActionStatus('Sending action…');
+    try {
+      const response = await fetch('/api/inn-session/commands', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(command),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (response.status >= 400 && response.status < 500) {
+        setPending(undefined);
+        setActionStatus('The host rejected this action.');
+      } else {
+        if (!response.ok) throw new Error('Command request failed');
+        const { result } = innCommandResponse.parse(await response.json());
+        setPending(undefined);
+        setActionStatus(outcomes[result]);
+      }
+    } catch {
+      setActionStatus('The host did not confirm this action. Retry to check its outcome.');
+    } finally {
+      setConnected(false);
+      setRefresh(value => value + 1);
+      setSending(false);
+    }
+  }
+
+  function submit(intent: Intent) {
+    if (!view || pending || !connected) return;
+    void send({ ...intent, commandId: crypto.randomUUID(), viewVersion: view.viewVersion });
+  }
+
+  const actors = view?.scene.tokens.filter(item => view.movableTokenIds.includes(item.id)) ?? [];
+  const actor = actors.find(item => item.id === actorChoice) ?? actors[0];
+  const destinations = view?.scene.cells.filter(cell => cell.id !== actor?.cellId) ?? [];
+  const destination = destinations.find(cell => cell.id === destinationChoice) ?? destinations[0];
+  const walls = view?.scene.walls ?? [];
+  const wall = walls.find(item => item.id === wallChoice) ?? walls[0];
+  const actorFloor = view?.role === 'player'
+    ? view.scene.cells.find(cell => cell.id === actor?.cellId)?.floorId ?? 'ground'
+    : 'ground';
+  const floor = floorChoice?.actorFloor === actorFloor ? floorChoice.floor : actorFloor;
+  const canAct = connected && !pending;
+
+  function damageWall(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!wall) return;
+    const damage = Number(new FormData(event.currentTarget).get('damage'));
+    submit({ type: 'damage-wall', wallId: wall.id, damage });
+  }
+
+  return (
+    <>
+      <p role="status">{connection}</p>
+      {links && view?.role === 'gm' && (
+        <details className="seat-links">
+          <summary>Seat links</summary>
+          <ul>
+            {Object.entries(links).map(([seat, accessToken]) => (
+              <li key={seat}>
+                <a href={sessionHref(accessToken)} target="_blank" rel="noopener noreferrer">
+                  {seatLabels[seat as keyof SessionLinks]}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <InnMap title="Live inn" projection={view?.scene} floor={floor} setFloor={next => {
+        setFloorChoice({ actorFloor, floor: next });
+      }} />
+      {view?.role === 'gm' && (
+        <form className="map-controls" onSubmit={damageWall}>
+          <label>Wall
+            <select value={wall?.id ?? ''} onChange={event => setWallChoice(event.target.value)}>
+              {walls.map(item => <option key={item.id} value={item.id}>{label(item.id)} · {item.stage}</option>)}
+            </select>
+          </label>
+          <label>Damage <input name="damage" type="number" min="1" step="1" max="9007199254740991"
+            defaultValue="30" required /></label>
+          <button disabled={!canAct || !wall || wall.stage === 'destroyed'}>Damage wall</button>
+        </form>
+      )}
+      {actor && (
+        <form className="map-controls" onSubmit={event => {
+          event.preventDefault();
+          if (destination) submit({ type: 'move', actorId: actor.id, destinationId: destination.id });
+        }}>
+          <label>Token
+            <select value={actor.id} onChange={event => setActorChoice(event.target.value)}>
+              {actors.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </label>
+          <label>Destination
+            <select value={destination?.id ?? ''} onChange={event => setDestinationChoice(event.target.value)}>
+              {destinations.map(cell => (
+                <option key={cell.id} value={cell.id}>{label(cell.id)} · {floorLabels[cell.floorId]}</option>
+              ))}
+            </select>
+          </label>
+          <button disabled={!canAct || !destination}>Move token</button>
+        </form>
+      )}
+      {actionStatus && <p role="status">{actionStatus}</p>}
+      {pending && !sending && (
+        <button type="button" onClick={() => void send(pending)} disabled={!connected}>Retry action</button>
+      )}
+    </>
+  );
+}
+
+function label(id: string) {
+  return id.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+}

@@ -2,6 +2,7 @@ import { healthResponse } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { InnDemo } from './inn-demo.tsx';
+import { InnSession } from './inn-session.tsx';
 import './style.css';
 
 function App() {
@@ -29,6 +30,7 @@ function App() {
     <main>
       <h1>Project Atlas</h1>
       <p role="status">{status}</p>
+      <a className="play-link" href="/inn">Play the inn</a>
       <InnDemo />
     </main>
   );
@@ -36,4 +38,6 @@ function App() {
 
 const root = document.getElementById('root');
 if (!root) throw new Error('Missing root element');
-createRoot(root).render(<App />);
+createRoot(root).render(window.location.pathname === '/inn'
+  ? <main><h1>Project Atlas</h1><InnSession /></main>
+  : <App />);

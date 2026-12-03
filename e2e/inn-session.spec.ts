@@ -1,0 +1,44 @@
+import { expect, test } from '@playwright/test';
+
+test('GM, Guide and display share a live inn and retain it on reload', async ({ page, browser, baseURL }) => {
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Play the inn' }).click();
+  await page.getByRole('button', { name: 'Start inn session' }).click();
+  await expect(page.getByText('Connected as GM.')).toBeVisible();
+  await page.getByText('Seat links', { exact: true }).click();
+  const guideLink = await page.getByRole('link', { name: 'Guide player' }).getAttribute('href');
+  const displayLink = await page.getByRole('link', { name: 'Table display' }).getAttribute('href');
+  expect(guideLink).toBeTruthy();
+  expect(displayLink).toBeTruthy();
+
+  const guide = await browser.newPage({ baseURL });
+  const display = await browser.newPage({ baseURL });
+  const guideMap = guide.getByRole('region', { name: 'Live inn' });
+  try {
+    await Promise.all([guide.goto(guideLink!), display.goto(displayLink!)]);
+    await expect(guide.getByText('Connected as Player.')).toBeVisible();
+    await expect(display.getByText('Connected as Table display.')).toBeVisible();
+    await expect(guide.getByLabel('Token')).toHaveValue('guide');
+    await expect(guideMap.getByLabel('Floor')).toHaveValue('lower');
+    await expect(display.getByRole('button', { name: 'Move token' })).toHaveCount(0);
+    await expect(display.getByText('Storehouse Sentry')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Damage wall' }).click();
+    await expect(page.getByText('Action applied.')).toBeVisible();
+    await expect(display.getByText('Storehouse Sentry')).toBeVisible();
+
+    await guide.getByLabel('Destination').selectOption('balcony-landing');
+    await guide.getByRole('button', { name: 'Move token' }).click();
+    await expect(guideMap.getByLabel('Floor')).toHaveValue('upper');
+    await expect(guideMap.getByText('Guide', { exact: true })).toBeVisible();
+    await display.getByLabel('Floor').selectOption('upper');
+    await expect(display.getByText('Guide', { exact: true })).toBeVisible();
+    await expect(display.getByText('Concealed Loft Keeper')).toHaveCount(0);
+
+    await guide.reload();
+    await expect(guideMap.getByLabel('Floor')).toHaveValue('upper');
+    await expect(guideMap.getByText('Guide', { exact: true })).toBeVisible();
+  } finally {
+    await Promise.all([guide.close(), display.close()]);
+  }
+});
