@@ -1,4 +1,5 @@
 import type { Audience, Scene } from '../../domain/src/scene.ts';
+import { passageBlocked } from './spatial.ts';
 
 type Command =
   | { type: 'move'; actorId: string; destinationId: string; expectedRevision: number }
@@ -54,7 +55,7 @@ export function resolveScene(scene: Scene, audience: Audience, command: Command)
     }
 
     const neighbors = scene.passages.flatMap(passage => {
-      if (passage.wallId && blocking.has(passage.wallId)) return [];
+      if (passageBlocked(passage, blocking)) return [];
       if (passage.from === cell) return [passage.to];
       if (passage.to === cell) return [passage.from];
       return [];

@@ -11,6 +11,12 @@ export interface Bounds {
   readonly max: Point;
 }
 
+export interface WallSegment {
+  readonly start: Point;
+  readonly end: Point;
+  readonly thickness: number;
+}
+
 export interface Cell {
   readonly id: string;
   readonly floorId: string;
@@ -23,11 +29,13 @@ export interface Passage {
   readonly to: string;
   readonly kind: 'walk' | 'stairs';
   readonly wallId?: string;
+  readonly wallIds?: readonly string[];
 }
 
 export interface Wall {
   readonly id: string;
   readonly bounds: Bounds;
+  readonly segment?: WallSegment;
   readonly maxHp: number;
   readonly hp: number;
   readonly threshold: number;
@@ -51,6 +59,7 @@ export interface Scene {
   readonly slabs: readonly Bounds[];
   readonly tokens: readonly Token[];
   readonly encounter?: Encounter;
+  readonly gridSize?: number;
 }
 
 export type Audience =
@@ -60,7 +69,8 @@ export type Audience =
 
 export interface SceneProjection {
   readonly cells: readonly Pick<Cell, 'id' | 'floorId' | 'position'>[];
-  readonly walls: readonly { id: string; bounds: Bounds; stage: 'intact' | 'damaged' | 'destroyed' }[];
+  readonly walls: readonly { id: string; bounds: Bounds; segment?: WallSegment; stage: 'intact' | 'damaged' | 'destroyed' }[];
   readonly passages: readonly Pick<Passage, 'from' | 'to' | 'kind'>[];
   readonly tokens: readonly Pick<Token, 'id' | 'label' | 'cellId'>[];
+  readonly gridSize?: number;
 }

@@ -49,7 +49,7 @@ export function InnMap({ title, projection, floor, setFloor, loadStatus, childre
   title: string;
   projection?: SceneProjection;
   floor: string;
-  setFloor: (floor: string) => void;
+  setFloor?: (floor: string) => void;
   loadStatus?: string;
   children?: ReactNode;
 }) {
@@ -129,7 +129,7 @@ export function InnMap({ title, projection, floor, setFloor, loadStatus, childre
       <div className="map-controls">
         {children}
         <label>Floor
-          <select value={activeFloor} disabled={floors.length === 0} onChange={event => setFloor(event.target.value)}>
+          <select value={activeFloor} disabled={floors.length === 0 || !setFloor} onChange={event => setFloor?.(event.target.value)}>
             {floors.map(id => <option key={id} value={id}>{floorLabels[id] ?? id}</option>)}
           </select>
         </label>

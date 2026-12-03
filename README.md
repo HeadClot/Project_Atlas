@@ -101,6 +101,18 @@ The GM can advance any turn and end the encounter to resume free movement.
 The host saves the active order and round. Hidden participants appear as an
 unrevealed turn until visible to the viewer.
 
+### Start from a Universal VTT map
+
+Open **Play the inn**, expand **Import a Universal VTT map**, and choose
+a `.uvtt`, `.dd2vtt`, or `.df2vtt` file. Review the geometry preview,
+choose separate Scout and Guide spawns, and start the imported session.
+Atlas accepts UVTT 0.2 and 0.3 maps with one grid floor up to 32 × 32 cells
+and up to 256 wall, obstacle, and closed portal segments. Enter the physical
+grid scale in millimeters before previewing. Atlas renders the imported
+geometry in 2D and 3D, with play views filtered by sight. Walls and closed
+portals use Atlas’s destructible segment rules. Embedded artwork and lights
+are outside this geometry import. [UVTT format reference](https://arkenforge.com/universal-vtt-files/)
+
 ## Back up and restore the inn
 
 Run these commands on the host PC. Set `ATLAS_DB_PATH` to the same file used

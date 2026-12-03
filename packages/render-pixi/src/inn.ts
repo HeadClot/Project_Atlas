@@ -11,10 +11,25 @@ export async function drawInn(canvas: HTMLCanvasElement, projection: SceneProjec
     stage.addChild(map);
     const floor = projection.cells.filter(cell => cell.floorId === floorId);
     const cells = new Map(floor.map(cell => [cell.id, cell.position]));
-    const x = (coordinate: number) => 230 + coordinate * 0.083;
-    const z = (coordinate: number) => 270 - coordinate * 0.083;
+    let scale = 0.083;
+    let centerX = 230;
+    let centerZ = 270;
+    let tileSize = 120;
+    if (projection.gridSize && floor.length) {
+      const xs = floor.map(cell => cell.position.x);
+      const zs = floor.map(cell => cell.position.z);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minZ = Math.min(...zs), maxZ = Math.max(...zs);
+      scale = Math.min(scale, 600 / (maxX - minX + projection.gridSize), 380 / (maxZ - minZ + projection.gridSize));
+      centerX = 320 - (minX + maxX) * scale / 2;
+      centerZ = 210 + (minZ + maxZ) * scale / 2;
+      tileSize = projection.gridSize * scale * 0.96;
+    }
+    const x = (coordinate: number) => centerX + coordinate * scale;
+    const z = (coordinate: number) => centerZ - coordinate * scale;
     for (const { position } of floor) {
-      map.roundRect(x(position.x) - 60, z(position.z) - 60, 120, 120, 4).fill(0x44544f);
+      map.roundRect(x(position.x) - tileSize / 2, z(position.z) - tileSize / 2, tileSize, tileSize,
+        Math.min(4, tileSize / 4)).fill(0x44544f);
     }
     for (const { from, to, kind } of projection.passages) {
       const a = cells.get(from);
@@ -25,13 +40,20 @@ export async function drawInn(canvas: HTMLCanvasElement, projection: SceneProjec
         map.rect(x(landing.x) - 15, z(landing.z) - 15, 30, 30).stroke({ width: 3, color: 0xf2dab4 });
       }
     }
-    for (const { bounds: { min, max }, stage } of projection.walls) {
+    for (const { bounds: { min, max }, segment, stage } of projection.walls) {
       if (stage === 'destroyed' || !floor.some(cell => cell.position.y === min.y)) continue;
-      map.rect(x(min.x), z(max.z), (max.x - min.x) * 0.083, (max.z - min.z) * 0.083).fill(0xe4bb8d);
+      if (segment) {
+        const { start, end, thickness } = segment;
+        map.moveTo(x(start.x), z(start.z)).lineTo(x(end.x), z(end.z))
+          .stroke({ width: Math.max(2, thickness * scale), color: 0xe4bb8d });
+      } else {
+        map.rect(x(min.x), z(max.z), (max.x - min.x) * scale, (max.z - min.z) * scale).fill(0xe4bb8d);
+      }
     }
     for (const token of projection.tokens) {
       const point = cells.get(token.cellId);
-      if (point) map.circle(x(point.x), z(point.z), 17).fill(0xc1edce).stroke({ width: 4, color: 0x263f38 });
+      if (point) map.circle(x(point.x), z(point.z), Math.min(17, tileSize * 0.23)).fill(0xc1edce)
+        .stroke({ width: Math.min(4, tileSize * 0.08), color: 0x263f38 });
     }
     renderer.render(stage);
   } catch (error) {

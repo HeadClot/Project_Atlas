@@ -1,4 +1,4 @@
-import type { Bounds, Point } from '../../domain/src/scene.ts';
+import type { Bounds, Passage, Point, Wall } from '../../domain/src/scene.ts';
 
 export function midpoint(a: Point, b: Point): Point {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
@@ -24,4 +24,31 @@ export function intersectsSegment(from: Point, to: Point, bounds: Bounds): boole
     if (entry > exit) return false;
   }
   return true;
+}
+
+export function intersectsWall(from: Point, to: Point, { bounds, segment }: Pick<Wall, 'bounds' | 'segment'>): boolean {
+  if (!intersectsSegment(from, to, bounds)) return false;
+  if (!segment) return true;
+  const { start, end, thickness } = segment;
+  const dx = end.x - start.x;
+  const dz = end.z - start.z;
+  const length = Math.hypot(dx, dz);
+  const local = (point: Point) => {
+    const x = point.x - start.x;
+    const z = point.z - start.z;
+    return {
+      x: (x * dx + z * dz) / length,
+      y: point.y,
+      z: (z * dx - x * dz) / length,
+    };
+  };
+  return intersectsSegment(local(from), local(to), {
+    min: { x: 0, y: bounds.min.y, z: -thickness / 2 },
+    max: { x: length, y: bounds.max.y, z: thickness / 2 },
+  });
+}
+
+export function passageBlocked(passage: Passage, activeWalls: ReadonlySet<string>): boolean {
+  return (passage.wallId !== undefined && activeWalls.has(passage.wallId)) ||
+    (passage.wallIds?.some(id => activeWalls.has(id)) ?? false);
 }

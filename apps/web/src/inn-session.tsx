@@ -1,10 +1,12 @@
 import { innCommand, innCommandResponse, innCommandStatusResponse, innSessionStart, innSessionView } from '@atlas/protocol';
+import type { importedSessionRequest } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { EncounterCommand } from '../../../packages/domain/src/encounter.ts';
 import { floorLabels, InnMap } from './inn-demo.tsx';
 import { InnDice } from './inn-dice.tsx';
 import { InnEncounter } from './inn-encounter.tsx';
+import { InnMapImport } from './inn-map-import.tsx';
 import { InnSeats, JoinInn, storedGuestToken } from './inn-seats.tsx';
 
 type SessionView = ReturnType<typeof innSessionView.parse>;
@@ -70,19 +72,20 @@ export function InnSession() {
     return () => window.removeEventListener('hashchange', followLink);
   }, []);
 
-  async function start() {
+  async function start(imported?: ReturnType<typeof importedSessionRequest.parse>) {
     setStarting(true);
     setError('');
     try {
       const response = await fetch('/api/inn-sessions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(imported ?? {}),
       });
       if (!response.ok) throw new Error('Session creation failed');
       const created = innSessionStart.parse(await response.json());
       window.history.replaceState(null, '', sessionHref(created.gm));
       setFragment(created.gm);
     } catch {
-      setError('The host could not start an inn session. Try again.');
+      setError(imported ? 'The host could not start the imported session. Check the map and spawn choices.' :
+        'The host could not start an inn session. Try again.');
     } finally {
       setStarting(false);
     }
@@ -102,6 +105,7 @@ export function InnSession() {
           <button type="button" onClick={() => void start()} disabled={starting}>
             {starting ? 'Starting…' : 'Start inn session'}
           </button>
+          <InnMapImport starting={starting} onStart={request => void start(request)} />
           {error && <p role="alert">{error}</p>}
         </section>
       )}
@@ -260,7 +264,7 @@ function LiveInn({ token }: { token: string }) {
     <>
       <p role="status">{connection}</p>
       {view?.role === 'gm' && <InnSeats token={token} connected={connected} />}
-      <InnMap title="Live inn" projection={view?.scene} floor={floor} setFloor={next => {
+      <InnMap title={view?.scene.gridSize ? 'Live map' : 'Live inn'} projection={view?.scene} floor={floor} setFloor={next => {
         setFloorChoice({ actorFloor, floor: next });
       }} />
       {view?.role === 'gm' && (

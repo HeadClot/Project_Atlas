@@ -10,6 +10,7 @@ export const healthResponse = z.object({
 
 const id = z.string().min(1);
 const point = z.object({ x: z.int(), y: z.int(), z: z.int() });
+const gridSize = z.int().min(500).max(3000);
 
 export const innStep = z.enum(['arrival', 'breach', 'balcony']);
 export const innSnapshot = z.object({
@@ -18,10 +19,32 @@ export const innSnapshot = z.object({
   walls: z.array(z.object({
     id,
     bounds: z.object({ min: point, max: point }),
+    segment: z.object({ start: point, end: point, thickness: z.int().positive() }).optional(),
     stage: z.enum(['intact', 'damaged', 'destroyed']),
   })),
   tokens: z.array(z.object({ id, label: z.string(), cellId: id })),
+  gridSize: gridSize.optional(),
 });
+
+const uvttPoint = z.object({ x: z.number().min(-10000).max(10000), y: z.number().min(-10000).max(10000) });
+const uvttPolyline = z.array(uvttPoint).min(2).max(257);
+export const uvttGeometry = z.object({
+  format: z.union([z.literal(0.2), z.literal(0.3)]),
+  resolution: z.object({
+    map_origin: uvttPoint,
+    map_size: z.object({ x: z.int().min(1).max(32), y: z.int().min(1).max(32) }),
+    pixels_per_grid: z.number().positive().max(4096),
+  }),
+  line_of_sight: z.array(uvttPolyline).max(256).default([]),
+  objects_line_of_sight: z.array(uvttPolyline).max(256).default([]),
+  portals: z.array(z.object({ bounds: z.tuple([uvttPoint, uvttPoint]), closed: z.boolean() })).max(256).default([]),
+});
+export const uvttMapRequest = z.strictObject({ geometry: uvttGeometry, gridSize });
+const spawnId = z.string().regex(/^tile-\d+-\d+$/);
+export const importedSessionRequest = uvttMapRequest.extend({
+  spawns: z.strictObject({ scout: spawnId, guide: spawnId }),
+});
+export const uvttPreviewResponse = z.object({ scene: innSnapshot, spawnCells: z.array(spawnId).min(2) });
 
 export const innSessionToken = z.string().regex(/^[a-f0-9]{64}$/);
 export const innSessionRole = z.enum(['gm', 'player', 'display']);

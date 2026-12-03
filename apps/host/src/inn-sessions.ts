@@ -1,12 +1,13 @@
 import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  innCommand, innCommandId, innCommandResponse, innCommandStatusResponse,
+  importedSessionRequest, innCommand, innCommandId, innCommandResponse, innCommandStatusResponse,
   innGuestAccess, innGuestSeat, innInvite, innInviteRedemption,
-  innSeatStatuses, innSessionStart, innSessionToken, innSessionView,
+  innSeatStatuses, innSessionStart, innSessionToken, innSessionView, uvttMapRequest, uvttPreviewResponse,
 } from '@atlas/protocol';
 import type { FastifyInstance, RawServerBase } from 'fastify';
 import type { Audience, Scene } from '../../../packages/domain/src/scene.ts';
+import { compileUvtt, MapImportError } from '../../../packages/map-authoring/src/uvtt.ts';
 import { rollInitiative } from '../../../packages/rules-5e/src/initiative.ts';
 import { parseDice, rollDice } from '../../../packages/rules-sdk/src/dice.ts';
 import { projectEncounter, resolveEncounter } from '../../../packages/simulation/src/encounter.ts';
@@ -23,6 +24,7 @@ const audiences: Record<InnSeat, Audience> = {
   display: { role: 'display' },
 };
 const inviteLifetimeMs = 15 * 60 * 1000;
+const mapBodyLimit = 256 * 1024;
 const rollerLabels = { gm: 'GM', scout: 'Scout', guide: 'Guide' } as const;
 
 function hash(value: string) {
@@ -67,13 +69,35 @@ export function registerInnSessions<Server extends RawServerBase>(
     routes.addHook('onRequest', async (_request, reply) => {
       reply.header('Cache-Control', 'no-store');
     });
-    routes.post('/api/inn-sessions', { bodyLimit: 1024 }, async (request, reply) => {
+    routes.post('/api/inn-sessions/preview-map', { bodyLimit: mapBodyLimit }, async (request, reply) => {
+      const parsed = uvttMapRequest.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ message: 'Invalid or unsupported UVTT geometry' });
+      try {
+        const { scene, spawnCells } = compileUvtt(parsed.data);
+        return uvttPreviewResponse.parse({ scene: projectScene(scene, { role: 'gm' }), spawnCells });
+      } catch (error) {
+        if (!(error instanceof MapImportError)) throw error;
+        return reply.code(400).send({ message: error.message });
+      }
+    });
+
+    routes.post('/api/inn-sessions', { bodyLimit: mapBodyLimit }, async (request, reply) => {
       const body = request.body;
-      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length > 0) {
-        return reply.code(400).send({ message: 'Expected an empty JSON object' });
+      let scene: Scene;
+      if (body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0) {
+        scene = createInn();
+      } else {
+        const imported = importedSessionRequest.safeParse(body);
+        if (!imported.success) return reply.code(400).send({ message: 'Invalid map or spawn selection' });
+        try {
+          scene = compileUvtt(imported.data, imported.data.spawns).scene;
+        } catch (error) {
+          if (!(error instanceof MapImportError)) throw error;
+          return reply.code(400).send({ message: error.message });
+        }
       }
       const gm = randomBytes(32).toString('hex');
-      sessions.create(randomUUID(), createInn(), hash(gm));
+      sessions.create(randomUUID(), scene, hash(gm));
       return reply.code(201).send(innSessionStart.parse({ gm }));
     });
 

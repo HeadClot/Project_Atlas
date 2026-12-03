@@ -20,7 +20,17 @@ export async function drawInn(
     const focus = projection.cells.find(cell => cell.floorId === floorId)?.position.y ?? 0;
     const cells = new Map(projection.cells.filter(cell => cell.position.y <= focus).map(cell => [cell.id, cell.position]));
     scene.clearColor = { r: 0.08, g: 0.12, b: 0.15, a: 1 };
-    scene.camera = createArcRotateCamera(-1, 0.85, 10, vec3(0.7, focus / 1000 - 0.8, 0.6));
+    let radius = 10;
+    let target = vec3(0.7, focus / 1000 - 0.8, 0.6);
+    if (projection.gridSize && cells.size) {
+      const xs = [...cells.values()].map(point => point.x);
+      const zs = [...cells.values()].map(point => point.z);
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minZ = Math.min(...zs), maxZ = Math.max(...zs);
+      radius = Math.max(8, Math.hypot(maxX - minX + projection.gridSize, maxZ - minZ + projection.gridSize) * 0.0014);
+      target = vec3((minX + maxX) / 2000, focus / 1000, (minZ + maxZ) / 2000);
+    }
+    scene.camera = createArcRotateCamera(-1, 0.85, radius, target);
     addToScene(scene, createHemisphericLight([0, 1, 0], 1.15));
 
     const floor = createStandardMaterial();
@@ -30,21 +40,27 @@ export async function drawInn(
     const figure = createStandardMaterial();
     figure.diffuseColor = [0.76, 0.93, 0.81];
 
-    function addBox(position: Point, width: number, height: number, depth: number, material: typeof floor) {
+    function addBox(position: Point, width: number, height: number, depth: number, material: typeof floor, yaw = 0) {
       const mesh = createBox(engine, { width: width / 1000, height: height / 1000, depth: depth / 1000 });
       mesh.position.set(position.x / 1000, position.y / 1000, position.z / 1000);
+      if (yaw) mesh.rotation.y = yaw;
       mesh.material = material;
       addToScene(scene, mesh);
     }
+    const tile = (projection.gridSize ?? 1500) * 0.96;
     for (const position of cells.values()) {
-      addBox({ ...position, y: position.y - 80 }, 1440, 160, 1440, floor);
+      addBox({ ...position, y: position.y - 80 }, tile, 160, tile, floor);
     }
-    for (const { bounds: { min, max }, stage } of projection.walls) {
+    for (const { bounds: { min, max }, segment, stage } of projection.walls) {
       if (min.y > focus || stage === 'destroyed') continue;
-      addBox(
-        { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 },
-        max.x - min.x, max.y - min.y, max.z - min.z, stone,
-      );
+      const center = { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 };
+      if (segment) {
+        const dx = segment.end.x - segment.start.x;
+        const dz = segment.end.z - segment.start.z;
+        addBox(center, Math.hypot(dx, dz), max.y - min.y, segment.thickness, stone, -Math.atan2(dz, dx));
+      } else {
+        addBox(center, max.x - min.x, max.y - min.y, max.z - min.z, stone);
+      }
     }
     for (const token of projection.tokens) {
       const position = cells.get(token.cellId);

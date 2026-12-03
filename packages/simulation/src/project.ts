@@ -1,5 +1,5 @@
 import type { Audience, Point, Scene, SceneProjection } from '../../domain/src/scene.ts';
-import { eye, intersectsSegment, midpoint } from './spatial.ts';
+import { eye, intersectsSegment, intersectsWall, midpoint, passageBlocked } from './spatial.ts';
 
 export function projectScene(scene: Scene, audience: Audience): SceneProjection {
   const isGm = audience.role === 'gm';
@@ -15,7 +15,7 @@ export function projectScene(scene: Scene, audience: Audience): SceneProjection 
   function visible(target: Point, wallId?: string): boolean {
     return isGm || observers.some(origin =>
       !scene.slabs.some(slab => intersectsSegment(origin, target, slab)) &&
-      !blockers.some(wall => wall.id !== wallId && intersectsSegment(origin, target, wall.bounds)));
+      !blockers.some(wall => wall.id !== wallId && intersectsWall(origin, target, wall)));
   }
 
   const cells = scene.cells
@@ -24,15 +24,16 @@ export function projectScene(scene: Scene, audience: Audience): SceneProjection 
   const visibleCells = new Set(cells.map(cell => cell.id));
   const walls = scene.walls
     .filter(wall => (isGm || !wall.gmOnly) && visible(midpoint(wall.bounds.min, wall.bounds.max), wall.id))
-    .map(({ id, bounds, hp, maxHp }) => ({
-      id, bounds, stage: hp === 0 ? 'destroyed' as const : hp <= maxHp / 2 ? 'damaged' as const : 'intact' as const,
+    .map(({ id, bounds, segment, hp, maxHp }) => ({
+      id, bounds, ...(segment && { segment }),
+      stage: hp === 0 ? 'destroyed' as const : hp <= maxHp / 2 ? 'damaged' as const : 'intact' as const,
     }));
   const passages = scene.passages
     .filter(passage => visibleCells.has(passage.from) && visibleCells.has(passage.to) &&
-      (passage.wallId === undefined || !blockedWalls.has(passage.wallId)))
+      !passageBlocked(passage, blockedWalls))
     .map(({ from, to, kind }) => ({ from, to, kind }));
   const tokens = scene.tokens
     .filter(token => (isGm || !token.gmOnly) && visibleCells.has(token.cellId))
     .map(({ id, label, cellId }) => ({ id, label, cellId }));
-  return { cells, walls, passages, tokens };
+  return { cells, walls, passages, tokens, ...(scene.gridSize && { gridSize: scene.gridSize }) };
 }
