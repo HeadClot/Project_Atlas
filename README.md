@@ -89,6 +89,13 @@ restarts. The display remembers terrain seen by the party. Dimmed terrain
 shows the last observed layout, including the prior state of out-of-sight
 walls. Creatures and legal movement destinations use current sight.
 
+In **Fog of war**, the GM can reveal terrain or conceal cells for a player
+seat, the display, or everyone. Revealed terrain stays dim until seen and
+does not grant movement or expose creatures. Conceal also clears the
+selected terrain from that view’s memory. **Automatic sight** clears
+overrides. **Reset explored terrain** clears the chosen audience’s memory
+while keeping current sight and manual fog settings.
+
 ### Roll dice
 
 The live table's **Dice log** accepts rolls such as `d20` and `2d6+3`. Pick

@@ -1,4 +1,5 @@
 import type { Encounter } from './encounter.ts';
+import type { FogCells, FogSeat } from './fog.ts';
 
 export interface Point {
   readonly x: number;
@@ -61,6 +62,7 @@ export interface Scene {
   readonly encounter?: Encounter;
   readonly gridSize?: number;
   readonly exploration?: Readonly<Record<string, TerrainProjection>>;
+  readonly fog?: Readonly<Partial<Record<FogSeat, FogCells>>>;
   readonly mapHistory?: {
     readonly undo: readonly string[];
     readonly redo: readonly string[];

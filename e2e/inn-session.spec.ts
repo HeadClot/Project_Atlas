@@ -29,6 +29,19 @@ test('GM, Guide and display share a live inn and retain it on reload', async ({ 
     await expect(display.getByRole('button', { name: 'Move token' })).toHaveCount(0);
     await expect(display.getByText('Storehouse Sentry')).toHaveCount(0);
 
+    const memoryLegend = guideMap.getByText('Dimmed terrain was previously explored or revealed by the GM.');
+    await page.getByText('Fog of war', { exact: true }).click();
+    await page.getByLabel('Fog audience').selectOption('guide');
+    await page.getByLabel('Fog mode').selectOption('reveal');
+    await page.getByLabel('Fog cells').selectOption('store-back');
+    await page.getByRole('button', { name: 'Apply fog' }).click();
+    await expect(memoryLegend).toBeVisible();
+    await expect(guide.getByText('Storehouse Sentry')).toHaveCount(0);
+    await expect(guide.getByLabel('Destination').locator('option[value="store-back"]')).toHaveCount(0);
+    await page.getByLabel('Fog mode').selectOption('automatic');
+    await page.getByRole('button', { name: 'Apply fog' }).click();
+    await expect(memoryLegend).toHaveCount(0);
+
     await page.getByRole('button', { name: 'Damage wall' }).click();
     await expect(page.getByText('Action applied.')).toBeVisible();
     await expect(display.getByText('Storehouse Sentry')).toBeVisible();
@@ -58,7 +71,7 @@ test('GM, Guide and display share a live inn and retain it on reload', async ({ 
 
     await guide.getByLabel('Destination').selectOption('balcony');
     await guide.getByRole('button', { name: 'Move token' }).click();
-    await expect(guideMap.getByText('Dimmed terrain was previously explored.')).toBeVisible();
+    await expect(memoryLegend).toBeVisible();
 
     await guide.reload();
     await expect(guideMap.getByLabel('Floor')).toHaveValue('upper');
@@ -66,7 +79,7 @@ test('GM, Guide and display share a live inn and retain it on reload', async ({ 
     await expect(guideDice).toContainText('Guide rolled 1d4');
     await guideMap.getByLabel('Floor').selectOption('lower');
     await expect(guideMap.getByText('None on this floor.')).toBeVisible();
-    await expect(guideMap.getByText('Dimmed terrain was previously explored.')).toBeVisible();
+    await expect(memoryLegend).toBeVisible();
     if (process.env.ATLAS_TEST_WEBGPU) {
       await guideMap.getByRole('button', { name: '3D' }).click();
       await expect(guideMap.getByText('Showing 3D.', { exact: true })).toBeVisible({ timeout: 15000 });

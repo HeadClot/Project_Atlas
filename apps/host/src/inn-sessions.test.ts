@@ -384,9 +384,55 @@ test('exploration remembers terrain across restart while unseen walls and tokens
     expect(revisited.walls.find(wall => wall.id === 'stone-south')?.stage).toBe('destroyed');
     expect(revisited.explored?.walls.some(wall => wall.id === 'stone-south') ?? false).toBe(false);
     expect(JSON.stringify(revisited)).not.toMatch(/concealed-loft|loft-keeper|ownerId|gmOnly/);
+
+    expect(await move('balcony-landing')).toBe('applied');
+    expect(await move('balcony')).toBe('applied');
+    expect((await read(guide)).scene.explored?.cells.some(cell => cell.id === 'cellar')).toBe(true);
+    expect(await send(gm, { type: 'reset-exploration', audience: 'guide' })).toBe('applied');
+    expect((await read(guide)).scene.explored).toBeUndefined();
+    expect((await read(guide)).scene.tokens.map(token => token.id)).toEqual(['guide']);
   } finally {
     await app.close();
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('manual fog scopes terrain to the chosen seat and never reveals hidden actors or destinations', async () => {
+  const app = openHost(':memory:');
+  try {
+    const started = await app.inject({ method: 'POST', url: '/api/inn-sessions', payload: {} });
+    const { gm } = innSessionStart.parse(started.json());
+    const scout = await joinSeat(app, gm, 'scout');
+    const display = await joinSeat(app, gm, 'display');
+    const read = async (token: string) => innSessionView.parse((await app.inject({
+      url: '/api/inn-session', headers: authorization(token),
+    })).json());
+    const send = async (token: string, payload: object) => innCommandResponse.parse((await app.inject({
+      method: 'POST', url: '/api/inn-session/commands', headers: authorization(token),
+      payload: { ...payload, commandId: randomUUID(), viewVersion: (await read(token)).viewVersion },
+    })).json()).result;
+    const reveal = { type: 'set-fog', audience: 'scout', mode: 'reveal', cellIds: ['store-back'] };
+    expect(await send(scout, reveal)).toBe('unavailable');
+    expect(await send(gm, { ...reveal, cellIds: ['concealed-loft'] })).toBe('unavailable');
+    expect(await send(gm, reveal)).toBe('applied');
+    const seen = await read(scout);
+    expect(seen.fog).toBeUndefined();
+    expect(seen.fogCellIds).toBeUndefined();
+    expect(seen.scene.explored?.cells.map(cell => cell.id)).toEqual(['store-back']);
+    expect(seen.scene.tokens.map(token => token.id)).toEqual(['scout']);
+    expect((await read(display)).scene.explored).toBeUndefined();
+    expect(await send(scout, { type: 'move', actorId: 'scout', destinationId: 'store-back' })).toBe('unavailable');
+    expect(await send(gm, { ...reveal, mode: 'automatic' })).toBe('applied');
+    expect((await read(scout)).scene.explored).toBeUndefined();
+    expect(await send(gm, { ...reveal, mode: 'conceal', cellIds: ['hall'] })).toBe('applied');
+    const concealed = (await read(scout)).scene;
+    expect(concealed.cells.some(cell => cell.id === 'hall')).toBe(false);
+    expect(concealed.explored?.cells.some(cell => cell.id === 'hall') ?? false).toBe(false);
+    expect(concealed.walls.some(wall => wall.id === 'stone-south')).toBe(false);
+    expect(concealed.tokens).toEqual([]);
+    expect((await read(display)).scene.tokens.some(token => token.id === 'scout')).toBe(true);
+  } finally {
+    await app.close();
   }
 });
 

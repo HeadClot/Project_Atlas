@@ -7,6 +7,7 @@ import {
 } from '@atlas/protocol';
 import type { FastifyInstance, RawServerBase } from 'fastify';
 import type { Audience, Scene, TerrainProjection } from '../../../packages/domain/src/scene.ts';
+import { fogSeats } from '../../../packages/domain/src/fog.ts';
 import { editMap } from '../../../packages/map-authoring/src/edit.ts';
 import { recordMapEdit, replayMapEdit } from '../../../packages/map-authoring/src/history.ts';
 import { compileUvtt, MapImportError } from '../../../packages/map-authoring/src/uvtt.ts';
@@ -14,6 +15,7 @@ import { rollInitiative } from '../../../packages/rules-5e/src/initiative.ts';
 import { parseDice, rollDice } from '../../../packages/rules-sdk/src/dice.ts';
 import { projectEncounter, resolveEncounter } from '../../../packages/simulation/src/encounter.ts';
 import { projectScene } from '../../../packages/simulation/src/project.ts';
+import { changeFog, showRevealedTerrain } from '../../../packages/simulation/src/fog.ts';
 import { resolveScene } from '../../../packages/simulation/src/resolve.ts';
 import { openInnSessions } from '../../../packages/storage/src/inn-sessions.ts';
 import type { InnSeat } from '../../../packages/storage/src/inn-sessions.ts';
@@ -35,7 +37,7 @@ function hash(value: string) {
 }
 
 function rememberTerrain(scene: Scene, seat: Exclude<InnSeat, 'gm'>, memory?: TerrainProjection): TerrainProjection {
-  const view = projectScene(scene, audiences[seat], memory);
+  const view = projectScene(scene, audiences[seat], memory, scene.fog?.[seat]);
   return {
     cells: [...view.explored?.cells ?? [], ...view.cells],
     walls: [...view.explored?.walls ?? [], ...view.walls.filter(wall => wall.stage !== 'destroyed')].slice(-512),
@@ -44,10 +46,10 @@ function rememberTerrain(scene: Scene, seat: Exclude<InnSeat, 'gm'>, memory?: Te
 
 function prepareExploration(scene: Scene, previous?: Scene): Scene {
   if (previous?.exploration && scene.cells === previous.cells && scene.walls === previous.walls &&
-      scene.slabs === previous.slabs && scene.tokens === previous.tokens) return scene;
-  const seats = ['scout', 'guide', 'display'] as const;
-  const exploration = Object.fromEntries(seats.map(seat => {
-    const memory = previous && (previous.exploration?.[seat] ?? rememberTerrain(previous, seat));
+      scene.slabs === previous.slabs && scene.tokens === previous.tokens && scene.fog === previous.fog &&
+      scene.exploration === previous.exploration) return scene;
+  const exploration = Object.fromEntries(fogSeats.map(seat => {
+    const memory = scene.exploration?.[seat] ?? (previous && rememberTerrain(previous, seat));
     return [seat, rememberTerrain(scene, seat, memory)];
   }));
   return { ...scene, exploration };
@@ -55,7 +57,8 @@ function prepareExploration(scene: Scene, previous?: Scene): Scene {
 
 function sceneView(scene: Scene, seat: InnSeat, key: string) {
   const audience = audiences[seat];
-  const projection = projectScene(scene, audience, scene.exploration?.[seat]);
+  const fog = seat === 'gm' ? undefined : scene.fog?.[seat];
+  const projection = showRevealedTerrain(scene, projectScene(scene, audience, scene.exploration?.[seat], fog), fog);
   const movableTokenIds = projection.tokens.filter(token => {
     if (audience.role === 'gm') return true;
     return audience.role === 'player' && scene.tokens.some(item =>
@@ -65,6 +68,8 @@ function sceneView(scene: Scene, seat: InnSeat, key: string) {
     role: audience.role, movableTokenIds, scene: projection,
     encounter: projectEncounter(scene, projection, audience),
     ...(audience.role === 'gm' && {
+      fog: scene.fog ?? {},
+      fogCellIds: scene.cells.filter(cell => !cell.gmOnly).map(cell => cell.id),
       editLinks: scene.passages.map(({ from, to, kind }) => ({ from, to, kind })),
       mapHistory: { canUndo: Boolean(scene.mapHistory?.undo.length), canRedo: Boolean(scene.mapHistory?.redo.length) },
     }),
@@ -226,6 +231,10 @@ export function registerInnSessions<Server extends RawServerBase>(
         }
         const view = sceneView(scene, seat, token);
         if (view.viewVersion !== viewVersion) return { result: 'stale' };
+        if (intent.type === 'set-fog' || intent.type === 'reset-exploration') {
+          const updated = seat === 'gm' && changeFog(scene, intent);
+          return updated ? { result: 'applied', scene: updated } : { result: 'unavailable' };
+        }
         if (intent.type === 'undo-map-edit' || intent.type === 'redo-map-edit') {
           if (seat !== 'gm') return { result: 'unavailable' };
           const updated = replayMapEdit(scene, intent.type === 'undo-map-edit' ? 'undo' : 'redo', readEdit);

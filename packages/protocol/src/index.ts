@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fogModes, fogTargets } from '../../domain/src/fog.ts';
 import { initiativeLimit, initiativeModifierLimit } from '../../domain/src/encounter.ts';
 import { rollAudiences } from '../../domain/src/roll.ts';
 import { maxDiceCount, maxDiceModifier, maxDiceNotationLength, maxDieSides } from '../../rules-sdk/src/dice.ts';
@@ -76,6 +77,14 @@ const viewVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export const innCommandId = z.uuid();
 const commandFields = { commandId: innCommandId, viewVersion };
 const commandTarget = z.string().min(1).max(128);
+export const innFogTarget = z.enum(fogTargets);
+export const innFogMode = z.enum(fogModes);
+const fogFields = {
+  type: z.literal('set-fog'), audience: innFogTarget, mode: innFogMode,
+  cellIds: z.array(commandTarget).min(1).max(32),
+};
+const resetFogFields = { type: z.literal('reset-exploration'), audience: innFogTarget };
+export const innFogAction = z.discriminatedUnion('type', [z.strictObject(fogFields), z.strictObject(resetFogFields)]);
 const wallPoint = z.object({ x: z.int().min(-1000000).max(1000000), z: z.int().min(-1000000).max(1000000) });
 const wallFields = {
   type: z.literal('add-map-wall'), floorId: commandTarget, start: wallPoint, end: wallPoint,
@@ -115,6 +124,8 @@ export const innCommand = z.discriminatedUnion('type', [
   z.strictObject({ ...commandFields, ...removeLinkFields }),
   z.strictObject({ ...commandFields, type: z.literal('undo-map-edit') }),
   z.strictObject({ ...commandFields, type: z.literal('redo-map-edit') }),
+  z.strictObject({ ...commandFields, ...fogFields }),
+  z.strictObject({ ...commandFields, ...resetFogFields }),
 ]);
 
 const innRoll = z.object({
@@ -136,6 +147,8 @@ export const innSessionView = z.object({
   rolls: z.array(innRoll),
   editLinks: z.array(z.object({ ...linkEnds, kind: z.enum(['walk', 'stairs']) })).optional(),
   mapHistory: z.object({ canUndo: z.boolean(), canRedo: z.boolean() }).optional(),
+  fog: z.partialRecord(innGuestSeat, z.record(commandTarget, z.enum(['reveal', 'conceal']))).optional(),
+  fogCellIds: z.array(commandTarget).optional(),
   encounter: z.object({
     round: z.int().positive(),
     activeActorId: commandTarget.nullable(),

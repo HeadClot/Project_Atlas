@@ -138,7 +138,7 @@ export function InnMap({ title, projection, floor, setFloor, loadStatus, childre
       </div>
       <div className="map" ref={viewport} />
       <p className="map-status" aria-live="polite">{projection ? mapStatus : loadStatus}</p>
-      {projection?.explored && <p>Dimmed terrain was previously explored.</p>}
+      {projection?.explored && <p>Dimmed terrain was previously explored or revealed by the GM.</p>}
       <h3>Visible tokens</h3>
       {tokens.length ? <ul>{tokens.map(token => <li key={token.id}>{token.label}</li>)}</ul> : <p>None on this floor.</p>}
     </section>

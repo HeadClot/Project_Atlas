@@ -1,11 +1,12 @@
 import { innCommand, innCommandResponse, innCommandStatusResponse, innSessionStart, innSessionView } from '@atlas/protocol';
-import type { importedSessionRequest, innMapEdit } from '@atlas/protocol';
+import type { importedSessionRequest, innFogAction, innMapEdit } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { EncounterCommand } from '../../../packages/domain/src/encounter.ts';
 import { floorLabels, InnMap } from './inn-demo.tsx';
 import { InnDice } from './inn-dice.tsx';
 import { InnEncounter } from './inn-encounter.tsx';
+import { InnFog } from './inn-fog.tsx';
 import { InnMapImport } from './inn-map-import.tsx';
 import { InnMapEditor } from './inn-map-editor.tsx';
 import { InnSeats, JoinInn, storedGuestToken } from './inn-seats.tsx';
@@ -16,6 +17,7 @@ type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'des
   | Pick<Extract<Command, { type: 'damage-wall' }>, 'type' | 'wallId' | 'damage'>
   | Pick<Extract<Command, { type: 'roll-dice' }>, 'type' | 'notation' | 'audience'>
   | EncounterCommand
+  | ReturnType<typeof innFogAction.parse>
   | { type: 'undo-map-edit' | 'redo-map-edit' }
   | ReturnType<typeof innMapEdit.parse>;
 
@@ -273,6 +275,7 @@ function LiveInn({ token }: { token: string }) {
       }} />
       {view?.role === 'gm' && <InnMapEditor view={view} token={token} disabled={!canAct} onApply={submit}
         onHistory={action => submit({ type: action === 'undo' ? 'undo-map-edit' : 'redo-map-edit' })} />}
+      {view?.role === 'gm' && <InnFog view={view} disabled={!canAct} submit={submit} />}
       {view?.role === 'gm' && (
         <form className="map-controls" onSubmit={damageWall}>
           <label>Wall
