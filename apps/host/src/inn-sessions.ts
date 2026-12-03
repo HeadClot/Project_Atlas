@@ -2,11 +2,12 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node
 import type { DatabaseSync } from 'node:sqlite';
 import {
   importedSessionRequest, innCommand, innCommandId, innCommandResponse, innCommandStatusResponse,
-  innGuestAccess, innGuestSeat, innInvite, innInviteRedemption,
-  innSeatStatuses, innSessionStart, innSessionToken, innSessionView, uvttMapRequest, uvttPreviewResponse,
+  innGuestAccess, innGuestSeat, innInvite, innInviteRedemption, innMapEditPreview,
+  innSeatStatuses, innSessionStart, innSessionToken, innSessionView, innSnapshot, uvttMapRequest, uvttPreviewResponse,
 } from '@atlas/protocol';
 import type { FastifyInstance, RawServerBase } from 'fastify';
 import type { Audience, Scene } from '../../../packages/domain/src/scene.ts';
+import { editMap } from '../../../packages/map-authoring/src/edit.ts';
 import { compileUvtt, MapImportError } from '../../../packages/map-authoring/src/uvtt.ts';
 import { rollInitiative } from '../../../packages/rules-5e/src/initiative.ts';
 import { parseDice, rollDice } from '../../../packages/rules-sdk/src/dice.ts';
@@ -26,6 +27,7 @@ const audiences: Record<InnSeat, Audience> = {
 const inviteLifetimeMs = 15 * 60 * 1000;
 const mapBodyLimit = 256 * 1024;
 const rollerLabels = { gm: 'GM', scout: 'Scout', guide: 'Guide' } as const;
+const wallId = () => `authored-${randomUUID()}`;
 
 function hash(value: string) {
   return createHash('sha256').update(value).digest('hex');
@@ -42,6 +44,7 @@ function sceneView(scene: Scene, seat: InnSeat, key: string) {
   const view = {
     role: audience.role, movableTokenIds, scene: projection,
     encounter: projectEncounter(scene, projection, audience),
+    ...(audience.role === 'gm' && { editLinks: scene.passages.map(({ from, to, kind }) => ({ from, to, kind })) }),
   };
   const versioned = audience.role === 'gm' ? { ...view, revision: scene.revision } : view;
   return {
@@ -163,6 +166,22 @@ export function registerInnSessions<Server extends RawServerBase>(
         : { status: 'recorded', result: status.result });
     });
 
+    routes.post('/api/inn-session/preview-edit', { bodyLimit: 2048 }, async (request, reply) => {
+      const token = readToken(request.headers.authorization);
+      const session = token && sessions.view(hash(token));
+      if (!token || !session || session.seat !== 'gm') {
+        return reply.code(403).send({ message: 'Map editing requires GM access.' });
+      }
+      const parsed = innMapEditPreview.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ message: 'Check the selected cells or wall measurements.' });
+      if (sceneView(session.scene, session.seat, token).viewVersion !== parsed.data.viewVersion) {
+        return reply.code(409).send({ message: 'The map changed. Preview your edit again.' });
+      }
+      const candidate = editMap(session.scene, parsed.data.edit, wallId);
+      if (!candidate.ok) return reply.code(400).send({ message: candidate.message });
+      return innSnapshot.parse(projectScene(candidate.scene, { role: 'gm' }));
+    });
+
     routes.post('/api/inn-session/commands', { bodyLimit: 2048 }, async (request, reply) => {
       const token = readToken(request.headers.authorization);
       if (!token) return reply.code(401).send({ message: 'Session link unavailable' });
@@ -184,6 +203,12 @@ export function registerInnSessions<Server extends RawServerBase>(
         }
         const view = sceneView(scene, seat, token);
         if (view.viewVersion !== viewVersion) return { result: 'stale' };
+        if (intent.type === 'add-map-wall' || intent.type === 'remove-map-wall' ||
+            intent.type === 'add-map-link' || intent.type === 'remove-map-link') {
+          if (seat !== 'gm') return { result: 'unavailable' };
+          const edited = editMap(scene, intent, wallId);
+          return edited.ok ? { result: 'applied', scene: edited.scene } : { result: 'unavailable' };
+        }
         if (intent.type === 'start-encounter' || intent.type === 'advance-turn' || intent.type === 'end-encounter') {
           const updated = resolveEncounter(scene, audiences[seat], intent,
             modifier => rollInitiative(modifier, () => randomInt(1, 21)));

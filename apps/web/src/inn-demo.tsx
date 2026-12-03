@@ -1,5 +1,5 @@
 import { innSnapshot, innStep } from '@atlas/protocol';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { SceneProjection } from '../../../packages/domain/src/scene.ts';
 
@@ -53,6 +53,7 @@ export function InnMap({ title, projection, floor, setFloor, loadStatus, childre
   loadStatus?: string;
   children?: ReactNode;
 }) {
+  const headingId = useId();
   const [renderer, setRenderer] = useState<'2D' | '3D'>('2D');
   const [fallback, setFallback] = useState(false);
   const [mapStatus, setMapStatus] = useState('');
@@ -112,9 +113,9 @@ export function InnMap({ title, projection, floor, setFloor, loadStatus, childre
   const visibleCells = new Set(projection?.cells.filter(cell => cell.floorId === activeFloor).map(cell => cell.id));
   const tokens = projection?.tokens.filter(token => visibleCells.has(token.cellId)) ?? [];
   return (
-    <section className="inn" aria-labelledby="inn-title">
+    <section className="inn" aria-labelledby={headingId}>
       <header className="inn-header">
-        <h2 id="inn-title">{title}</h2>
+        <h2 id={headingId}>{title}</h2>
         <div className="view-buttons" role="group" aria-label="Renderer">
           {(['2D', '3D'] as const).map(view => (
             <button key={view} type="button" aria-pressed={renderer === view} onClick={() => {

@@ -113,6 +113,15 @@ geometry in 2D and 3D, with play views filtered by sight. Walls and closed
 portals use Atlas’s destructible segment rules. Embedded artwork and lights
 are outside this geometry import. [UVTT format reference](https://arkenforge.com/universal-vtt-files/)
 
+### Edit a live map
+
+The GM can open **Edit map** to add or remove a wall, walking link, or stair
+link. Wall measurements use the scene’s world X/Z coordinates in millimeters.
+Walking links join neighbors on the same floor. Stair links join nearby cells
+at different elevations. Select **Preview edit** to inspect the change,
+then **Apply map edit** to publish it. The host updates movement and sight
+together and asks for a new preview if the live scene has changed.
+
 ## Back up and restore the inn
 
 Run these commands on the host PC. Set `ATLAS_DB_PATH` to the same file used

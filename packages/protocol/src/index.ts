@@ -73,6 +73,20 @@ const viewVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export const innCommandId = z.uuid();
 const commandFields = { commandId: innCommandId, viewVersion };
 const commandTarget = z.string().min(1).max(128);
+const wallPoint = z.object({ x: z.int().min(-1000000).max(1000000), z: z.int().min(-1000000).max(1000000) });
+const wallFields = {
+  type: z.literal('add-map-wall'), floorId: commandTarget, start: wallPoint, end: wallPoint,
+  thickness: z.int().min(20).max(1500), height: z.int().min(100).max(6000),
+};
+const removeWallFields = { type: z.literal('remove-map-wall'), wallId: commandTarget };
+const linkEnds = { from: commandTarget, to: commandTarget };
+const addLinkFields = { type: z.literal('add-map-link'), ...linkEnds, kind: z.enum(['walk', 'stairs']) };
+const removeLinkFields = { type: z.literal('remove-map-link'), ...linkEnds };
+export const innMapEdit = z.discriminatedUnion('type', [
+  z.strictObject(wallFields), z.strictObject(removeWallFields),
+  z.strictObject(addLinkFields), z.strictObject(removeLinkFields),
+]);
+export const innMapEditPreview = z.strictObject({ viewVersion, edit: innMapEdit });
 const initiativeScore = z.int().min(-initiativeLimit).max(initiativeLimit);
 const initiativeModifier = z.int().min(-initiativeModifierLimit).max(initiativeModifierLimit);
 const initiativeInput = z.discriminatedUnion('mode', [
@@ -92,6 +106,10 @@ export const innCommand = z.discriminatedUnion('type', [
   }),
   z.strictObject({ ...commandFields, type: z.literal('advance-turn') }),
   z.strictObject({ ...commandFields, type: z.literal('end-encounter') }),
+  z.strictObject({ ...commandFields, ...wallFields }),
+  z.strictObject({ ...commandFields, ...removeWallFields }),
+  z.strictObject({ ...commandFields, ...addLinkFields }),
+  z.strictObject({ ...commandFields, ...removeLinkFields }),
 ]);
 
 const innRoll = z.object({
@@ -111,6 +129,7 @@ export const innSessionView = z.object({
   movableTokenIds: z.array(id),
   scene: innSnapshot,
   rolls: z.array(innRoll),
+  editLinks: z.array(z.object({ ...linkEnds, kind: z.enum(['walk', 'stairs']) })).optional(),
   encounter: z.object({
     round: z.int().positive(),
     activeActorId: commandTarget.nullable(),

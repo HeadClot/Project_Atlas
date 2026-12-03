@@ -1,5 +1,5 @@
 import { innCommand, innCommandResponse, innCommandStatusResponse, innSessionStart, innSessionView } from '@atlas/protocol';
-import type { importedSessionRequest } from '@atlas/protocol';
+import type { importedSessionRequest, innMapEdit } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { EncounterCommand } from '../../../packages/domain/src/encounter.ts';
@@ -7,6 +7,7 @@ import { floorLabels, InnMap } from './inn-demo.tsx';
 import { InnDice } from './inn-dice.tsx';
 import { InnEncounter } from './inn-encounter.tsx';
 import { InnMapImport } from './inn-map-import.tsx';
+import { InnMapEditor } from './inn-map-editor.tsx';
 import { InnSeats, JoinInn, storedGuestToken } from './inn-seats.tsx';
 
 type SessionView = ReturnType<typeof innSessionView.parse>;
@@ -14,7 +15,8 @@ type Command = ReturnType<typeof innCommand.parse>;
 type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'destinationId'>
   | Pick<Extract<Command, { type: 'damage-wall' }>, 'type' | 'wallId' | 'damage'>
   | Pick<Extract<Command, { type: 'roll-dice' }>, 'type' | 'notation' | 'audience'>
-  | EncounterCommand;
+  | EncounterCommand
+  | ReturnType<typeof innMapEdit.parse>;
 
 const roleLabels = { gm: 'GM', player: 'Player', display: 'Table display' };
 const outcomes = {
@@ -235,9 +237,10 @@ function LiveInn({ token }: { token: string }) {
     }
   }
 
-  function submit(intent: Intent) {
+  function submit(intent: Intent, version = view?.viewVersion) {
     if (!view || pending || !connected) return;
-    void send({ ...intent, commandId: commandId(), viewVersion: view.viewVersion });
+    if (version !== view.viewVersion) return;
+    void send({ ...intent, commandId: commandId(), viewVersion: version });
   }
 
   const actors = view?.scene.tokens.filter(item => view.movableTokenIds.includes(item.id)) ?? [];
@@ -267,6 +270,7 @@ function LiveInn({ token }: { token: string }) {
       <InnMap title={view?.scene.gridSize ? 'Live map' : 'Live inn'} projection={view?.scene} floor={floor} setFloor={next => {
         setFloorChoice({ actorFloor, floor: next });
       }} />
+      {view?.role === 'gm' && <InnMapEditor view={view} token={token} disabled={!canAct} onApply={submit} />}
       {view?.role === 'gm' && (
         <form className="map-controls" onSubmit={damageWall}>
           <label>Wall

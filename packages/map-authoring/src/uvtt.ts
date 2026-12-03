@@ -1,6 +1,7 @@
 import type { Cell, Passage, Point, Scene, Wall } from '../../domain/src/scene.ts';
 import type { uvttMapRequest } from '../../protocol/src/index.ts';
-import { eye, intersectsWall } from '../../simulation/src/spatial.ts';
+import { intersectsWall } from '../../simulation/src/spatial.ts';
+import { makeWall, wallsCrossingPassage } from './edit.ts';
 
 type MapRequest = ReturnType<typeof uvttMapRequest.parse>;
 type Spawns = { scout: string; guide: string };
@@ -30,22 +31,13 @@ export function compileUvtt({ geometry, gridSize }: MapRequest, spawns?: Spawns)
   }
 
   const walls: Wall[] = [];
-  const thickness = 120;
-  const halfThickness = thickness / 2;
   for (const { kind, points } of lines) {
     const world = points.map(position);
     for (let index = 1; index < world.length; index++) {
       const start = world[index - 1]!;
       const end = world[index]!;
       if (start.x === end.x && start.z === end.z) continue;
-      walls.push({
-        id: `${kind}-${walls.length + 1}`, segment: { start, end, thickness },
-        hp: 30, maxHp: 30, threshold: 5,
-        bounds: {
-          min: { x: Math.min(start.x, end.x) - halfThickness, y: 0, z: Math.min(start.z, end.z) - halfThickness },
-          max: { x: Math.max(start.x, end.x) + halfThickness, y: 2800, z: Math.max(start.z, end.z) + halfThickness },
-        },
-      });
+      walls.push(makeWall(`${kind}-${walls.length + 1}`, start, end, 120, 2800));
     }
   }
 
@@ -75,7 +67,7 @@ export function compileUvtt({ geometry, gridSize }: MapRequest, spawns?: Spawns)
       for (const id of [tile(col + 1, row), tile(col, row + 1)]) {
         const to = cells.get(id);
         if (!to) continue;
-        const wallIds = walls.filter(wall => intersectsWall(eye(from.position), eye(to.position), wall)).map(wall => wall.id);
+        const wallIds = wallsCrossingPassage(from.position, to.position, walls);
         passages.push({ from: from.id, to: to.id, kind: 'walk', ...(wallIds.length && { wallIds }) });
       }
     }

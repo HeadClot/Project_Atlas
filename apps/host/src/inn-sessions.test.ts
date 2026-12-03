@@ -285,6 +285,44 @@ test('initiative limits player commands to their active turn and keeps hidden pa
   }
 });
 
+test('only the GM can preview and apply a current map edit, and a preview leaves the live scene intact', async () => {
+  const app = openHost(':memory:');
+  try {
+    const started = await app.inject({ method: 'POST', url: '/api/inn-sessions', payload: {} });
+    const { gm } = innSessionStart.parse(started.json());
+    const guide = await joinSeat(app, gm, 'guide');
+    const read = async (token: string) => innSessionView.parse((await app.inject({
+      url: '/api/inn-session', headers: authorization(token),
+    })).json());
+    const preview = (token: string, viewVersion: string, edit: object) => app.inject({
+      method: 'POST', url: '/api/inn-session/preview-edit', headers: authorization(token), payload: { viewVersion, edit },
+    });
+    const send = async (token: string, viewVersion: string, edit: object) => innCommandResponse.parse((await app.inject({
+      method: 'POST', url: '/api/inn-session/commands', headers: authorization(token),
+      payload: { ...edit, viewVersion, commandId: randomUUID() },
+    })).json()).result;
+    const link = { from: 'cellar', to: 'stairs' };
+    const edit = { type: 'remove-map-link', ...link };
+    const gmView = await read(gm);
+    const guideView = await read(guide);
+    expect(guideView.editLinks).toBeUndefined();
+    expect((await preview(guide, guideView.viewVersion, edit)).statusCode).toBe(403);
+    expect(await send(guide, guideView.viewVersion, edit)).toBe('unavailable');
+    const candidate = await preview(gm, gmView.viewVersion, edit);
+    expect(candidate.statusCode).toBe(200);
+    expect(candidate.json().passages).not.toContainEqual({ ...link, kind: 'stairs' });
+    expect((await read(gm)).editLinks).toContainEqual({ ...link, kind: 'stairs' });
+
+    expect(await send(gm, gmView.viewVersion, { type: 'damage-wall', wallId: 'stone-south', damage: 12 })).toBe('applied');
+    expect((await preview(gm, gmView.viewVersion, edit)).statusCode).toBe(409);
+    expect(await send(gm, gmView.viewVersion, edit)).toBe('stale');
+    expect(await send(gm, (await read(gm)).viewVersion, edit)).toBe('applied');
+    expect((await read(guide)).scene.passages).not.toContainEqual({ ...link, kind: 'stairs' });
+  } finally {
+    await app.close();
+  }
+});
+
 test('pre-invite databases keep their live seat credentials after the additive migration', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'atlas-seat-migration-'));
   const path = join(directory, 'atlas.sqlite');
