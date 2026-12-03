@@ -80,8 +80,20 @@ test('an inn command commits once, persists across reopen, and exposes only each
     expect(await send(gmToken, stale)).toBe('stale');
     expect((await read(scout)).viewVersion).toBe(initial.viewVersion);
 
+    const receipt = async (token: string, commandId: string) => app.inject({
+      url: `/api/inn-session/commands/${commandId}`, headers: authorization(token),
+    });
+    expect((await receipt(gmToken, randomUUID())).json()).toEqual({ status: 'missing' });
+    expect((await receipt(scout, stale.commandId)).json()).toEqual({ status: 'missing' });
+    expect((await receipt(scout, damage.commandId)).json()).toEqual({ status: 'recorded', result: 'unavailable' });
+    expect((await receipt(proof(), damage.commandId)).statusCode).toBe(401);
+
     await app.close();
     app = openHost(path);
+    const recovered = await receipt(gmToken, damage.commandId);
+    expect(recovered.headers['cache-control']).toBe('no-store');
+    expect(recovered.json()).toEqual({ status: 'recorded', result: 'applied' });
+    expect((await receipt(gmToken, stale.commandId)).json()).toEqual({ status: 'recorded', result: 'stale' });
     expect(await send(gmToken, damage)).toBe('applied');
     expect(await send(gmToken, { ...damage, damage: 30 })).toBe('conflict');
     expect(await send(gmToken, {

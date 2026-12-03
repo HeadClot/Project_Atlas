@@ -69,6 +69,12 @@ export function openInnSessions(database: DatabaseSync) {
   const readGmSession = database.prepare(`
     SELECT session_id AS sessionId FROM inn_seat WHERE token_hash = ? AND seat = 'gm' AND active = 1
   `);
+  const readCommandStatus = database.prepare(`
+    SELECT receipt.result FROM inn_seat seat
+    LEFT JOIN inn_command_receipt receipt ON receipt.session_id = seat.session_id
+      AND receipt.seat = seat.seat AND receipt.command_id = ?
+    WHERE seat.token_hash = ? AND seat.active = 1
+  `);
   const readGuests = database.prepare(`
     SELECT s.seat, s.active, i.expires_at AS inviteExpiresAt FROM inn_seat s
     LEFT JOIN inn_invite i ON s.session_id = i.session_id AND s.seat = i.seat
@@ -149,6 +155,9 @@ export function openInnSessions(database: DatabaseSync) {
       });
     },
     view,
+    commandStatus(tokenHash: string, commandId: string) {
+      return readCommandStatus.get(commandId, tokenHash) as { result: string | null } | undefined;
+    },
     command(tokenHash: string, commandId: string, payloadHash: string,
       resolve: (seat: InnSeat, scene: Scene) => { result: string; scene?: Scene }) {
       return transaction(() => {

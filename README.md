@@ -73,6 +73,10 @@ snapshots about once per second. Guests can reload the tab and continue using
 the same seat after a host restart. Restart persistence requires the same file-backed
 `ATLAS_DB_PATH` (or the default development database).
 
+If an action loses its acknowledgement, the tab keeps the pending command across
+a reload and checks the host for its saved outcome. If the host has no receipt,
+**Retry action** resubmits the same command and checks it against the current view.
+
 Invites expire after 15 minutes and admit one browser tab. Reissuing an invite
 replaces the previous unclaimed link. When a replacement claims an invite for
 an active seat, the old credential loses access. **Revoke** cancels both the

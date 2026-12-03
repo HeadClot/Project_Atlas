@@ -44,7 +44,8 @@ export const innSeatStatuses = z.strictObject({
 });
 
 const viewVersion = z.string().regex(/^[a-f0-9]{64}$/);
-const commandFields = { commandId: z.uuid(), viewVersion };
+export const innCommandId = z.uuid();
+const commandFields = { commandId: innCommandId, viewVersion };
 const commandTarget = z.string().min(1).max(128);
 export const innCommand = z.discriminatedUnion('type', [
   z.strictObject({ ...commandFields, type: z.literal('move'), actorId: commandTarget, destinationId: commandTarget }),
@@ -58,6 +59,9 @@ export const innSessionView = z.object({
   scene: innSnapshot,
 });
 
-export const innCommandResponse = z.object({
-  result: z.enum(['applied', 'stale', 'unavailable', 'conflict']),
-});
+const innCommandResult = z.enum(['applied', 'stale', 'unavailable', 'conflict']);
+export const innCommandResponse = z.object({ result: innCommandResult });
+export const innCommandStatusResponse = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('recorded'), result: innCommandResult }),
+  z.object({ status: z.literal('missing') }),
+]);

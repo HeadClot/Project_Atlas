@@ -1,5 +1,4 @@
-import { innCommandResponse, innSessionStart, innSessionView } from '@atlas/protocol';
-import type { innCommand } from '@atlas/protocol';
+import { innCommand, innCommandResponse, innCommandStatusResponse, innSessionStart, innSessionView } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { floorLabels, InnMap } from './inn-demo.tsx';
@@ -29,6 +28,28 @@ function commandId() {
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
   const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function pendingKey(token: string) {
+  return `atlas.inn.pending.${token}`;
+}
+
+function readPending(token: string) {
+  try {
+    const stored = sessionStorage.getItem(pendingKey(token));
+    return stored ? innCommand.safeParse(JSON.parse(stored)).data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function savePending(token: string, command?: Command) {
+  try {
+    if (command) sessionStorage.setItem(pendingKey(token), JSON.stringify(command));
+    else sessionStorage.removeItem(pendingKey(token));
+  } catch {
+    // The current tab can still reconcile from memory if storage is unavailable.
+  }
 }
 
 export function InnSession() {
@@ -89,9 +110,11 @@ function LiveInn({ token }: { token: string }) {
   const [connected, setConnected] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [floorChoice, setFloorChoice] = useState<{ actorFloor: string; floor: string }>();
-  const [pending, setPending] = useState<Command>();
+  const [pending, setPending] = useState(() => readPending(token));
   const [sending, setSending] = useState(false);
   const [actionStatus, setActionStatus] = useState('');
+  const [receiptCheck, setReceiptCheck] = useState(0);
+  const [recovery, setRecovery] = useState<'failed' | 'missing'>();
   const [actorChoice, setActorChoice] = useState('');
   const [destinationChoice, setDestinationChoice] = useState('');
   const [wallChoice, setWallChoice] = useState('stone-south');
@@ -109,6 +132,9 @@ function LiveInn({ token }: { token: string }) {
           setView(undefined);
           setConnected(false);
           setConnection('This session link is unavailable.');
+          savePending(token);
+          setPending(undefined);
+          setActionStatus('');
           return;
         }
         if (!response.ok) throw new Error('Session request failed');
@@ -131,9 +157,43 @@ function LiveInn({ token }: { token: string }) {
     };
   }, [refresh, token]);
 
+  useEffect(() => {
+    if (!pending || !connected || sending) return;
+    const controller = new AbortController();
+    async function check(commandId: string) {
+      setRecovery(undefined);
+      setActionStatus('Checking action outcome…');
+      try {
+        const response = await fetch(`/api/inn-session/commands/${commandId}`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        });
+        if (!response.ok) throw new Error('Receipt request failed');
+        const status = innCommandStatusResponse.parse(await response.json());
+        if (controller.signal.aborted) return;
+        if (status.status === 'missing') {
+          setRecovery('missing');
+          setActionStatus('The host has no receipt for this action. You can retry it.');
+          return;
+        }
+        savePending(token);
+        setPending(undefined);
+        setActionStatus(outcomes[status.result]);
+      } catch {
+        if (controller.signal.aborted) return;
+        setRecovery('failed');
+        setActionStatus('The host could not confirm this action. Check its outcome again.');
+      }
+    }
+    void check(pending.commandId);
+    return () => controller.abort();
+  }, [connected, pending, receiptCheck, sending, token]);
+
   async function send(command: Command) {
+    savePending(token, command);
     setPending(command);
     setSending(true);
+    setRecovery(undefined);
     setActionStatus('Sending action…');
     try {
       const response = await fetch('/api/inn-session/commands', {
@@ -143,16 +203,18 @@ function LiveInn({ token }: { token: string }) {
         signal: AbortSignal.timeout(5000),
       });
       if (response.status >= 400 && response.status < 500) {
+        savePending(token);
         setPending(undefined);
         setActionStatus('The host rejected this action.');
       } else {
         if (!response.ok) throw new Error('Command request failed');
         const { result } = innCommandResponse.parse(await response.json());
+        savePending(token);
         setPending(undefined);
         setActionStatus(outcomes[result]);
       }
     } catch {
-      setActionStatus('The host did not confirm this action. Retry to check its outcome.');
+      setActionStatus('Waiting to check the action outcome.');
     } finally {
       setConnected(false);
       setRefresh(value => value + 1);
@@ -224,8 +286,13 @@ function LiveInn({ token }: { token: string }) {
         </form>
       )}
       {actionStatus && <p role="status">{actionStatus}</p>}
-      {pending && !sending && (
+      {pending && !sending && recovery === 'missing' && (
         <button type="button" onClick={() => void send(pending)} disabled={!connected}>Retry action</button>
+      )}
+      {pending && !sending && recovery === 'failed' && (
+        <button type="button" onClick={() => setReceiptCheck(value => value + 1)} disabled={!connected}>
+          Check action outcome
+        </button>
       )}
     </>
   );

@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
-  innCommand, innCommandResponse, innGuestAccess, innGuestSeat, innInvite, innInviteRedemption,
+  innCommand, innCommandId, innCommandResponse, innCommandStatusResponse,
+  innGuestAccess, innGuestSeat, innInvite, innInviteRedemption,
   innSeatStatuses, innSessionStart, innSessionToken, innSessionView,
 } from '@atlas/protocol';
 import type { FastifyInstance, RawServerBase } from 'fastify';
@@ -114,6 +115,17 @@ export function registerInnSessions<Server extends RawServerBase>(
       const session = token && sessions.view(hash(token));
       if (!session) return reply.code(401).send({ message: 'Session link unavailable' });
       return sessionView(session.scene, session.seat, token);
+    });
+
+    routes.get<{ Params: { commandId: string } }>('/api/inn-session/commands/:commandId', async (request, reply) => {
+      const tokenHash = readTokenHash(request.headers.authorization);
+      const commandId = innCommandId.safeParse(request.params.commandId);
+      if (!commandId.success) return reply.code(400).send({ message: 'Invalid command ID' });
+      const status = tokenHash && sessions.commandStatus(tokenHash, commandId.data);
+      if (!status) return reply.code(401).send({ message: 'Session link unavailable' });
+      return innCommandStatusResponse.parse(status.result === null
+        ? { status: 'missing' }
+        : { status: 'recorded', result: status.result });
     });
 
     routes.post('/api/inn-session/commands', { bodyLimit: 2048 }, async (request, reply) => {
