@@ -1,6 +1,8 @@
 import { healthResponse } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { InnDemo } from './inn-demo.tsx';
+import './style.css';
 
 function App() {
   const [status, setStatus] = useState('Checking host connection…');
@@ -27,6 +29,7 @@ function App() {
     <main>
       <h1>Project Atlas</h1>
       <p role="status">{status}</p>
+      <InnDemo />
     </main>
   );
 }

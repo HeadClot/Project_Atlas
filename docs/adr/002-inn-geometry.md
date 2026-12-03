@@ -21,5 +21,6 @@ them. The audience is supplied by trusted in-process code.
 This prototype uses cell occupancy, point-sampled sight, and fully lit terrain.
 It has no durable exploration, footprint sweep, network authentication, or asset
 grants. The routing and projection tests cover portions of T03, T05, and T07.
-Phase A still needs to benchmark spatial queries and verify both renderers, their
-fallback behavior, and payload secrecy at the transport boundary.
+Phase A still needs to benchmark spatial queries. The
+[renderer preview](003-inn-renderers.md) checks the display projection at the
+local HTTP boundary.

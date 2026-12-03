@@ -22,5 +22,6 @@
     "packages/**/*.ts",
     "*.config.ts",
     "e2e/**/*.ts"
-  ]
+  ],
+  "exclude": ["packages/render-pixi/src", "packages/render-babylon-lite/src"]
 }

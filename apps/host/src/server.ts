@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { healthResponse } from '@atlas/protocol';
 import { openDatabase } from '@atlas/storage';
 import Fastify from 'fastify';
+import { registerInnDemo } from './inn-demo.ts';
 
 const defaultPath = fileURLToPath(new URL('../../../data/atlas-dev.sqlite', import.meta.url));
 const configuredPath = process.env.ATLAS_DB_PATH ?? defaultPath;
@@ -19,6 +20,7 @@ app.get('/api/health', async () => {
   database.prepare('SELECT 1').get();
   return healthResponse.parse({ status: 'ok', storage: 'sqlite' });
 });
+registerInnDemo(app);
 
 try {
   await app.listen({ host: '127.0.0.1', port: Number(process.env.ATLAS_HOST_PORT ?? 3001) });

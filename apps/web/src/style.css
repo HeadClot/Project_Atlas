@@ -1,0 +1,103 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  color: #f1ede4;
+  background: #10181c;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 760px;
+  padding: 32px 18px;
+  margin: 0 auto;
+}
+
+h1, h2, h3, p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 2rem;
+  letter-spacing: -0.045em;
+}
+
+main > p, .map-status {
+  color: #bccbc1;
+  font-size: 0.9rem;
+}
+
+.inn {
+  padding: clamp(14px, 4vw, 26px);
+  margin-top: 24px;
+  border: 1px solid #586862;
+  border-radius: 12px;
+  background: #1b262a;
+}
+
+.inn-header, .map-controls, .view-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.inn-header {
+  justify-content: space-between;
+}
+
+.map-controls {
+  margin: 16px 0;
+}
+
+.map-controls label {
+  display: grid;
+  gap: 4px;
+}
+
+button, select {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #67776f;
+  border-radius: 6px;
+  background: #253438;
+  color: inherit;
+  font: inherit;
+}
+
+button[aria-pressed="true"] {
+  border-color: #bce1cb;
+  background: #bce1cb;
+  color: #162820;
+}
+
+:focus-visible {
+  outline: 2px solid #f4ca9b;
+  outline-offset: 3px;
+}
+
+.map {
+  border: 1px solid #53615b;
+  border-radius: 8px;
+  overflow: hidden;
+  aspect-ratio: 640 / 420;
+  background: #141e25;
+}
+
+.map canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.map-status {
+  margin: 8px 0 16px;
+  min-height: 1.4em;
+}
+
+.inn ul {
+  margin: 6px 0 0;
+  padding-left: 1.35em;
+}
