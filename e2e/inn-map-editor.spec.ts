@@ -29,6 +29,15 @@ test('a GM previews and publishes stair edits that change a player’s route', a
     await guide.getByLabel('Destination').selectOption('stairs');
     await guide.getByRole('button', { name: 'Move token' }).click();
     await expect(guide.getByText('That action is unavailable.', { exact: true })).toBeVisible();
+    await page.reload();
+    await page.getByText('Edit map', { exact: true }).click();
+    const undo = page.getByRole('button', { name: 'Undo map edit' });
+    const redo = page.getByRole('button', { name: 'Redo map edit' });
+    await undo.click();
+    await expect(redo).toBeEnabled();
+    await redo.click();
+    await expect(undo).toBeEnabled();
+    await expect(redo).toBeDisabled();
     await page.getByRole('combobox', { name: /^Edit/ }).selectOption('add-map-link');
     await page.getByLabel('Link from').selectOption('cellar');
     await page.getByLabel('Link to').selectOption('stairs');

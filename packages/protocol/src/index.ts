@@ -110,6 +110,8 @@ export const innCommand = z.discriminatedUnion('type', [
   z.strictObject({ ...commandFields, ...removeWallFields }),
   z.strictObject({ ...commandFields, ...addLinkFields }),
   z.strictObject({ ...commandFields, ...removeLinkFields }),
+  z.strictObject({ ...commandFields, type: z.literal('undo-map-edit') }),
+  z.strictObject({ ...commandFields, type: z.literal('redo-map-edit') }),
 ]);
 
 const innRoll = z.object({
@@ -130,6 +132,7 @@ export const innSessionView = z.object({
   scene: innSnapshot,
   rolls: z.array(innRoll),
   editLinks: z.array(z.object({ ...linkEnds, kind: z.enum(['walk', 'stairs']) })).optional(),
+  mapHistory: z.object({ canUndo: z.boolean(), canRedo: z.boolean() }).optional(),
   encounter: z.object({
     round: z.int().positive(),
     activeActorId: commandTarget.nullable(),

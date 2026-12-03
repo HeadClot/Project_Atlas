@@ -16,6 +16,7 @@ type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'des
   | Pick<Extract<Command, { type: 'damage-wall' }>, 'type' | 'wallId' | 'damage'>
   | Pick<Extract<Command, { type: 'roll-dice' }>, 'type' | 'notation' | 'audience'>
   | EncounterCommand
+  | { type: 'undo-map-edit' | 'redo-map-edit' }
   | ReturnType<typeof innMapEdit.parse>;
 
 const roleLabels = { gm: 'GM', player: 'Player', display: 'Table display' };
@@ -270,7 +271,8 @@ function LiveInn({ token }: { token: string }) {
       <InnMap title={view?.scene.gridSize ? 'Live map' : 'Live inn'} projection={view?.scene} floor={floor} setFloor={next => {
         setFloorChoice({ actorFloor, floor: next });
       }} />
-      {view?.role === 'gm' && <InnMapEditor view={view} token={token} disabled={!canAct} onApply={submit} />}
+      {view?.role === 'gm' && <InnMapEditor view={view} token={token} disabled={!canAct} onApply={submit}
+        onHistory={action => submit({ type: action === 'undo' ? 'undo-map-edit' : 'redo-map-edit' })} />}
       {view?.role === 'gm' && (
         <form className="map-controls" onSubmit={damageWall}>
           <label>Wall

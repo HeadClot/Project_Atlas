@@ -26,11 +26,12 @@ function readEdit(mode: Edit['type'], fields: FormData, links: NonNullable<View[
   }
 }
 
-export function InnMapEditor({ view, token, disabled, onApply }: {
+export function InnMapEditor({ view, token, disabled, onApply, onHistory }: {
   view: View;
   token: string;
   disabled: boolean;
   onApply: (edit: Edit, version: string) => void;
+  onHistory: (action: 'undo' | 'redo') => void;
 }) {
   const [mode, setMode] = useState<Edit['type']>('add-map-wall');
   const [floorChoice, setFloorChoice] = useState('ground');
@@ -88,6 +89,17 @@ export function InnMapEditor({ view, token, disabled, onApply }: {
   return (
     <details className="seat-links">
       <summary>Edit map</summary>
+      <div className="map-controls">
+        <button type="button" disabled={busy || !view.mapHistory?.canUndo} onClick={() => {
+          setDraft(undefined);
+          onHistory('undo');
+        }}>Undo map edit</button>
+        <button type="button" disabled={busy || !view.mapHistory?.canRedo} onClick={() => {
+          setDraft(undefined);
+          onHistory('redo');
+        }}>Redo map edit</button>
+      </div>
+      <p>Moving a token or damaging a wall closes the previous edit history.</p>
       <form className="map-controls" onSubmit={event => void preview(event)} onChange={() => setDraft(undefined)}>
         <label>Edit
           <select disabled={preparing} value={mode} onChange={event => setMode(event.target.value as Edit['type'])}>

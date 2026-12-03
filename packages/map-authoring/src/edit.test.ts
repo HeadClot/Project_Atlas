@@ -3,6 +3,8 @@ import { projectScene } from '../../simulation/src/project.ts';
 import { resolveScene } from '../../simulation/src/resolve.ts';
 import { createInn } from '../../test-fixtures/src/inn.ts';
 import { editMap } from './edit.ts';
+import { recordMapEdit, replayMapEdit } from './history.ts';
+import type { MapEvent } from './history.ts';
 
 const gm = { role: 'gm' } as const;
 const scout = { role: 'player', userId: 'player-one' } as const;
@@ -42,4 +44,23 @@ test('the editor rejects invalid links and walls that intersect an occupied cell
   expect(editMap(scene, wall, newId)).toEqual({
     ok: false, message: 'The wall overlaps a token. Move the token or adjust the wall.',
   });
+});
+
+test('undo and redo restore wall order and linked passages, and new edits clear redo', () => {
+  const scene = createInn();
+  const edit = { type: 'remove-map-wall', wallId: 'stone-south' } as const;
+  const removed = editMap(scene, edit, newId);
+  if (!removed.ok) throw new Error(removed.message);
+  const stored = recordMapEdit(scene, removed.scene, edit, 'remove-south');
+  const event = JSON.parse(JSON.stringify(stored.mapEvent)) as MapEvent;
+  const read = (id: string) => id === 'remove-south' ? event : undefined;
+  const undo = replayMapEdit(stored.scene, 'undo', read);
+  expect(undo?.scene.walls).toEqual(scene.walls);
+  expect(undo?.scene.passages).toEqual(scene.passages);
+  expect(undo?.scene.topologyRevision).toBe(2);
+  const redo = replayMapEdit(undo!.scene, 'redo', read);
+  expect(redo?.scene.walls).toEqual(removed.scene.walls);
+  expect(redo?.scene.passages).toEqual(removed.scene.passages);
+  const branch = recordMapEdit(undo!.scene, removed.scene, edit, 'remove-south-again');
+  expect(branch.scene.mapHistory.redo).toEqual([]);
 });

@@ -60,6 +60,10 @@ export interface Scene {
   readonly tokens: readonly Token[];
   readonly encounter?: Encounter;
   readonly gridSize?: number;
+  readonly mapHistory?: {
+    readonly undo: readonly string[];
+    readonly redo: readonly string[];
+  };
 }
 
 export type Audience =

@@ -63,11 +63,14 @@ export function editMap(scene: Scene, edit: Edit, newWallId: () => string): Resu
 
   if (edit.type === 'remove-map-wall') {
     if (!scene.walls.some(wall => wall.id === edit.wallId)) return { ok: false, message: 'Choose an existing wall.' };
-    const passages = scene.passages.map(passage => ({
-      ...passage,
-      wallId: passage.wallId === edit.wallId ? undefined : passage.wallId,
-      wallIds: passage.wallIds?.filter(id => id !== edit.wallId),
-    }));
+    const passages = scene.passages.map(passage => {
+      if (passage.wallId !== edit.wallId && !passage.wallIds?.includes(edit.wallId)) return passage;
+      return {
+        ...passage,
+        wallId: passage.wallId === edit.wallId ? undefined : passage.wallId,
+        wallIds: passage.wallIds?.filter(id => id !== edit.wallId),
+      };
+    });
     return commit({ walls: scene.walls.filter(wall => wall.id !== edit.wallId), passages });
   }
 

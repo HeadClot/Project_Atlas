@@ -73,7 +73,7 @@ test('restore rejects corrupt or incompatible snapshots and preserves an existin
     {
       using live = openDatabase(livePath);
       openInnSessions(live);
-      live.exec('DROP TABLE inn_roll');
+      live.exec('DROP TABLE inn_map_event; DROP TABLE inn_roll');
     }
     const snapshot = await createAtlasBackup(livePath, directory);
     const older = await restoreAtlasBackup(snapshot.directory, join(directory, 'restored-before-dice'));

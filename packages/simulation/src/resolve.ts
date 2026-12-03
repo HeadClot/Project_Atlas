@@ -23,6 +23,7 @@ export function resolveScene(scene: Scene, audience: Audience, command: Command)
       scene: {
         ...scene,
         revision,
+        mapHistory: hp === wall.hp ? scene.mapHistory : undefined,
         topologyRevision: scene.topologyRevision + (hp === 0 ? 1 : 0),
         walls: scene.walls.map(item => item === wall ? { ...item, hp } : item),
       },
@@ -49,6 +50,7 @@ export function resolveScene(scene: Scene, audience: Audience, command: Command)
         scene: {
           ...scene,
           revision,
+          mapHistory: cell === actor.cellId ? scene.mapHistory : undefined,
           tokens: scene.tokens.map(token => token === actor ? { ...token, cellId: cell } : token),
         },
       };

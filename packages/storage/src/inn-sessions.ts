@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { RollAudience } from '../../domain/src/roll.ts';
 import type { Scene } from '../../domain/src/scene.ts';
+import type { MapEvent } from '../../map-authoring/src/history.ts';
 import type { RollBreakdown } from '../../rules-sdk/src/dice.ts';
 
 export const innSeats = ['gm', 'scout', 'guide', 'display'] as const;
@@ -62,6 +63,15 @@ export function openInnSessions(database: DatabaseSync) {
       UNIQUE (session_id, seat, command_id)
     ) STRICT;
     CREATE INDEX IF NOT EXISTS inn_roll_session_sequence ON inn_roll(session_id, sequence DESC);
+    CREATE TABLE IF NOT EXISTS inn_map_event (
+      sequence INTEGER PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      seat TEXT NOT NULL CHECK (seat = 'gm'),
+      command_id TEXT NOT NULL,
+      payload TEXT NOT NULL,
+      FOREIGN KEY (session_id, seat, command_id) REFERENCES inn_command_receipt(session_id, seat, command_id),
+      UNIQUE (session_id, command_id)
+    ) STRICT;
   `);
 
   function transaction<T>(work: () => T): T {
@@ -135,6 +145,8 @@ export function openInnSessions(database: DatabaseSync) {
     WHERE session_id = ? AND (audience = 'table' OR roller_token_hash = ? OR (? = 'gm' AND audience = 'gm'))
     ORDER BY sequence DESC LIMIT 25
   `);
+  const readMapEvent = database.prepare('SELECT payload FROM inn_map_event WHERE session_id = ? AND command_id = ?');
+  const writeMapEvent = database.prepare('INSERT INTO inn_map_event (session_id, seat, command_id, payload) VALUES (?, ?, ?, ?)');
 
   function view(tokenHash: string) {
     const row = readSession.get(tokenHash) as SeatRow | undefined;
@@ -197,7 +209,9 @@ export function openInnSessions(database: DatabaseSync) {
       return readCommandStatus.get(commandId, tokenHash) as { result: string | null } | undefined;
     },
     command(tokenHash: string, commandId: string, payloadHash: string,
-      resolve: (seat: InnSeat, scene: Scene) => { result: string; scene?: Scene; roll?: RollEvent }) {
+      resolve: (seat: InnSeat, scene: Scene, readEdit: (id: string) => MapEvent | undefined) => {
+        result: string; scene?: Scene; roll?: RollEvent; mapEvent?: MapEvent;
+      }) {
       return transaction(() => {
         const session = view(tokenHash);
         if (!session) return undefined;
@@ -206,9 +220,13 @@ export function openInnSessions(database: DatabaseSync) {
         const receipt = readReceipt.get(sessionId, seat, commandId) as Receipt | undefined;
         if (receipt) return receipt.payloadHash === payloadHash ? receipt.result : 'conflict';
 
-        const resolved = resolve(seat, scene);
+        const resolved = resolve(seat, scene, id => {
+          const row = readMapEvent.get(sessionId, id) as { payload: string } | undefined;
+          return row && JSON.parse(row.payload) as MapEvent;
+        });
         if (resolved.scene) updateScene.run(JSON.stringify(resolved.scene), sessionId);
         insertReceipt.run(sessionId, seat, commandId, payloadHash, resolved.result);
+        if (resolved.mapEvent) writeMapEvent.run(sessionId, seat, commandId, JSON.stringify(resolved.mapEvent));
         if (resolved.roll) {
           const { id, audience, rolledAt, breakdown } = resolved.roll;
           insertRoll.run(id, sessionId, seat, commandId, tokenHash, audience, rolledAt, JSON.stringify(breakdown));

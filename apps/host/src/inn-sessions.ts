@@ -8,6 +8,7 @@ import {
 import type { FastifyInstance, RawServerBase } from 'fastify';
 import type { Audience, Scene } from '../../../packages/domain/src/scene.ts';
 import { editMap } from '../../../packages/map-authoring/src/edit.ts';
+import { recordMapEdit, replayMapEdit } from '../../../packages/map-authoring/src/history.ts';
 import { compileUvtt, MapImportError } from '../../../packages/map-authoring/src/uvtt.ts';
 import { rollInitiative } from '../../../packages/rules-5e/src/initiative.ts';
 import { parseDice, rollDice } from '../../../packages/rules-sdk/src/dice.ts';
@@ -44,7 +45,10 @@ function sceneView(scene: Scene, seat: InnSeat, key: string) {
   const view = {
     role: audience.role, movableTokenIds, scene: projection,
     encounter: projectEncounter(scene, projection, audience),
-    ...(audience.role === 'gm' && { editLinks: scene.passages.map(({ from, to, kind }) => ({ from, to, kind })) }),
+    ...(audience.role === 'gm' && {
+      editLinks: scene.passages.map(({ from, to, kind }) => ({ from, to, kind })),
+      mapHistory: { canUndo: Boolean(scene.mapHistory?.undo.length), canRedo: Boolean(scene.mapHistory?.redo.length) },
+    }),
   };
   const versioned = audience.role === 'gm' ? { ...view, revision: scene.revision } : view;
   return {
@@ -189,7 +193,7 @@ export function registerInnSessions<Server extends RawServerBase>(
       if (!command.success) return reply.code(400).send({ message: 'Invalid inn command' });
 
       const { commandId, viewVersion, ...intent } = command.data;
-      const result = sessions.command(hash(token), commandId, hash(JSON.stringify(command.data)), (seat, scene) => {
+      const result = sessions.command(hash(token), commandId, hash(JSON.stringify(command.data)), (seat, scene, readEdit) => {
         if (intent.type === 'roll-dice') {
           const expression = parseDice(intent.notation);
           if (!expression) return { result: 'unavailable' };
@@ -203,11 +207,17 @@ export function registerInnSessions<Server extends RawServerBase>(
         }
         const view = sceneView(scene, seat, token);
         if (view.viewVersion !== viewVersion) return { result: 'stale' };
+        if (intent.type === 'undo-map-edit' || intent.type === 'redo-map-edit') {
+          if (seat !== 'gm') return { result: 'unavailable' };
+          const updated = replayMapEdit(scene, intent.type === 'undo-map-edit' ? 'undo' : 'redo', readEdit);
+          return updated ? { result: 'applied', ...updated } : { result: 'unavailable' };
+        }
         if (intent.type === 'add-map-wall' || intent.type === 'remove-map-wall' ||
             intent.type === 'add-map-link' || intent.type === 'remove-map-link') {
           if (seat !== 'gm') return { result: 'unavailable' };
           const edited = editMap(scene, intent, wallId);
-          return edited.ok ? { result: 'applied', scene: edited.scene } : { result: 'unavailable' };
+          return edited.ok ? { result: 'applied', ...recordMapEdit(scene, edited.scene, intent, commandId) } :
+            { result: 'unavailable' };
         }
         if (intent.type === 'start-encounter' || intent.type === 'advance-turn' || intent.type === 'end-encounter') {
           const updated = resolveEncounter(scene, audiences[seat], intent,

@@ -286,7 +286,9 @@ test('initiative limits player commands to their active turn and keeps hidden pa
 });
 
 test('only the GM can preview and apply a current map edit, and a preview leaves the live scene intact', async () => {
-  const app = openHost(':memory:');
+  const directory = mkdtempSync(join(tmpdir(), 'atlas-map-history-'));
+  const path = join(directory, 'atlas.sqlite');
+  let app = openHost(path);
   try {
     const started = await app.inject({ method: 'POST', url: '/api/inn-sessions', payload: {} });
     const { gm } = innSessionStart.parse(started.json());
@@ -318,8 +320,29 @@ test('only the GM can preview and apply a current map edit, and a preview leaves
     expect(await send(gm, gmView.viewVersion, edit)).toBe('stale');
     expect(await send(gm, (await read(gm)).viewVersion, edit)).toBe('applied');
     expect((await read(guide)).scene.passages).not.toContainEqual({ ...link, kind: 'stairs' });
+    expect((await read(guide)).mapHistory).toBeUndefined();
+    expect(await send(guide, (await read(guide)).viewVersion, { type: 'undo-map-edit' })).toBe('unavailable');
+    await app.close();
+    app = openHost(path);
+    expect((await read(gm)).mapHistory).toEqual({ canUndo: true, canRedo: false });
+    expect(await send(gm, (await read(gm)).viewVersion, { type: 'undo-map-edit' })).toBe('applied');
+    expect((await read(guide)).scene.passages).toContainEqual({ ...link, kind: 'stairs' });
+    expect((await read(gm)).mapHistory).toEqual({ canUndo: false, canRedo: true });
+    expect(await send(gm, (await read(gm)).viewVersion, { type: 'redo-map-edit' })).toBe('applied');
+    expect((await read(guide)).scene.passages).not.toContainEqual({ ...link, kind: 'stairs' });
+    expect(await send(gm, (await read(gm)).viewVersion, { type: 'undo-map-edit' })).toBe('applied');
+    expect(await send(guide, (await read(guide)).viewVersion, {
+      type: 'move', actorId: 'guide', destinationId: 'stairs',
+    })).toBe('applied');
+    expect((await read(gm)).mapHistory).toEqual({ canUndo: false, canRedo: false });
+    expect(await send(gm, (await read(gm)).viewVersion, { type: 'redo-map-edit' })).toBe('unavailable');
+
+    using audit = openDatabase(path);
+    const events = audit.prepare("SELECT json_extract(payload, '$.type') AS type FROM inn_map_event ORDER BY sequence").all();
+    expect(events.map(event => event.type)).toEqual(['edit', 'undo', 'redo', 'undo']);
   } finally {
     await app.close();
+    rmSync(directory, { recursive: true, force: true });
   }
 });
 

@@ -122,6 +122,11 @@ at different elevations. Select **Preview edit** to inspect the change,
 then **Apply map edit** to publish it. The host updates movement and sight
 together and asks for a new preview if the live scene has changed.
 
+**Undo map edit** and **Redo map edit** work across reloads and host restarts.
+Atlas keeps up to 20 recent edits eligible for undo. Moving a token or damaging
+a wall closes that edit history. Publishing a new edit after undo starts a
+new branch of edits.
+
 ## Back up and restore the inn
 
 Run these commands on the host PC. Set `ATLAS_DB_PATH` to the same file used
