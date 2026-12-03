@@ -1,3 +1,5 @@
+import type { Encounter } from './encounter.ts';
+
 export interface Point {
   readonly x: number;
   readonly y: number;
@@ -48,6 +50,7 @@ export interface Scene {
   readonly walls: readonly Wall[];
   readonly slabs: readonly Bounds[];
   readonly tokens: readonly Token[];
+  readonly encounter?: Encounter;
 }
 
 export type Audience =

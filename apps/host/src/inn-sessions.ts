@@ -7,7 +7,9 @@ import {
 } from '@atlas/protocol';
 import type { FastifyInstance, RawServerBase } from 'fastify';
 import type { Audience, Scene } from '../../../packages/domain/src/scene.ts';
+import { rollInitiative } from '../../../packages/rules-5e/src/initiative.ts';
 import { parseDice, rollDice } from '../../../packages/rules-sdk/src/dice.ts';
+import { projectEncounter, resolveEncounter } from '../../../packages/simulation/src/encounter.ts';
 import { projectScene } from '../../../packages/simulation/src/project.ts';
 import { resolveScene } from '../../../packages/simulation/src/resolve.ts';
 import { openInnSessions } from '../../../packages/storage/src/inn-sessions.ts';
@@ -35,7 +37,10 @@ function sceneView(scene: Scene, seat: InnSeat, key: string) {
     return audience.role === 'player' && scene.tokens.some(item =>
       item.id === token.id && item.ownerId === audience.userId);
   }).map(token => token.id);
-  const view = { role: audience.role, movableTokenIds, scene: projection };
+  const view = {
+    role: audience.role, movableTokenIds, scene: projection,
+    encounter: projectEncounter(scene, projection, audience),
+  };
   const versioned = audience.role === 'gm' ? { ...view, revision: scene.revision } : view;
   return {
     ...view,
@@ -155,6 +160,11 @@ export function registerInnSessions<Server extends RawServerBase>(
         }
         const view = sceneView(scene, seat, token);
         if (view.viewVersion !== viewVersion) return { result: 'stale' };
+        if (intent.type === 'start-encounter' || intent.type === 'advance-turn' || intent.type === 'end-encounter') {
+          const updated = resolveEncounter(scene, audiences[seat], intent,
+            modifier => rollInitiative(modifier, () => randomInt(1, 21)));
+          return updated ? { result: 'applied', scene: updated } : { result: 'unavailable' };
+        }
         if (intent.type === 'move' && (!view.movableTokenIds.includes(intent.actorId) ||
             !view.scene.cells.some(cell => cell.id === intent.destinationId))) {
           return { result: 'unavailable' };

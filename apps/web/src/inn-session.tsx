@@ -1,15 +1,18 @@
 import { innCommand, innCommandResponse, innCommandStatusResponse, innSessionStart, innSessionView } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
+import type { EncounterCommand } from '../../../packages/domain/src/encounter.ts';
 import { floorLabels, InnMap } from './inn-demo.tsx';
 import { InnDice } from './inn-dice.tsx';
+import { InnEncounter } from './inn-encounter.tsx';
 import { InnSeats, JoinInn, storedGuestToken } from './inn-seats.tsx';
 
 type SessionView = ReturnType<typeof innSessionView.parse>;
 type Command = ReturnType<typeof innCommand.parse>;
 type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'destinationId'>
   | Pick<Extract<Command, { type: 'damage-wall' }>, 'type' | 'wallId' | 'damage'>
-  | Pick<Extract<Command, { type: 'roll-dice' }>, 'type' | 'notation' | 'audience'>;
+  | Pick<Extract<Command, { type: 'roll-dice' }>, 'type' | 'notation' | 'audience'>
+  | EncounterCommand;
 
 const roleLabels = { gm: 'GM', player: 'Player', display: 'Table display' };
 const outcomes = {
@@ -244,6 +247,7 @@ function LiveInn({ token }: { token: string }) {
     : 'ground';
   const floor = floorChoice?.actorFloor === actorFloor ? floorChoice.floor : actorFloor;
   const canAct = connected && !pending;
+  const canMove = canAct && (!view?.encounter || view.role === 'gm' || view.encounter.activeActorId === actor?.id);
 
   function damageWall(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -288,7 +292,7 @@ function LiveInn({ token }: { token: string }) {
               ))}
             </select>
           </label>
-          <button disabled={!canAct || !destination}>Move token</button>
+          <button disabled={!canMove || !destination}>Move token</button>
         </form>
       )}
       {actionStatus && <p role="status">{actionStatus}</p>}
@@ -302,6 +306,7 @@ function LiveInn({ token }: { token: string }) {
       )}
       {view && <InnDice rolls={view.rolls} disabled={!canAct} onRoll={view.role === 'display' ? undefined :
         (notation, audience) => submit({ type: 'roll-dice', notation, audience })} />}
+      {view && <InnEncounter view={view} disabled={!canAct} submit={submit} />}
     </>
   );
 }

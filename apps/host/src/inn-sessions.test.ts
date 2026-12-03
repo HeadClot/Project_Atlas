@@ -215,6 +215,76 @@ test('dice are rolled once and their full results reach only the selected audien
   }
 });
 
+test('initiative limits player commands to their active turn and keeps hidden participants out of projections', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'atlas-initiative-'));
+  const path = join(directory, 'atlas.sqlite');
+  let app = openHost(path);
+  try {
+    const created = await app.inject({ method: 'POST', url: '/api/inn-sessions', payload: {} });
+    const { gm } = innSessionStart.parse(created.json());
+    const scout = await joinSeat(app, gm, 'scout');
+    const guide = await joinSeat(app, gm, 'guide');
+    const display = await joinSeat(app, gm, 'display');
+    const read = async (token: string) => innSessionView.parse((await app.inject({
+      url: '/api/inn-session', headers: authorization(token),
+    })).json());
+    const send = async (token: string, intent: object, commandId = randomUUID()) => innCommandResponse.parse((await app.inject({
+      method: 'POST', url: '/api/inn-session/commands', headers: authorization(token),
+      payload: { ...intent, commandId, viewVersion: (await read(token)).viewVersion },
+    })).json()).result;
+    const start = {
+      type: 'start-encounter', entries: [
+        { actorId: 'loft-keeper', mode: 'manual', score: 50 },
+        { actorId: 'guide', mode: 'manual', score: 12 },
+        { actorId: 'scout', mode: 'manual', score: 12 },
+      ],
+    };
+    expect(await send(guide, start)).toBe('unavailable');
+    expect(await send(gm, { ...start, entries: [...start.entries, start.entries[0]] })).toBe('unavailable');
+    expect(await send(gm, start)).toBe('applied');
+    const gmView = (await read(gm)).encounter;
+    expect(gmView?.entries.map(entry => entry.actorId)).toEqual(['loft-keeper', 'guide', 'scout']);
+    expect((await read(display)).encounter).toEqual({
+      round: 1, activeActorId: null, entries: [
+        { actorId: 'guide', label: 'Guide', score: 12 }, { actorId: 'scout', label: 'Scout', score: 12 },
+      ],
+    });
+    const move = { type: 'move', actorId: 'guide', destinationId: 'balcony-landing' };
+    expect(await send(guide, move)).toBe('unavailable');
+    expect(await send(gm, { type: 'advance-turn' })).toBe('applied');
+    expect(await send(guide, move)).toBe('applied');
+    expect(await send(scout, { type: 'advance-turn' })).toBe('unavailable');
+    expect(await send(guide, { type: 'end-encounter' })).toBe('unavailable');
+    const turnId = randomUUID();
+    const advance = { type: 'advance-turn', commandId: turnId, viewVersion: (await read(guide)).viewVersion };
+    const submitAdvance = async () => innCommandResponse.parse((await app.inject({
+      method: 'POST', url: '/api/inn-session/commands', headers: authorization(guide), payload: advance,
+    })).json()).result;
+    expect(await submitAdvance()).toBe('applied');
+
+    await app.close();
+    app = openHost(path);
+    expect(await submitAdvance()).toBe('applied');
+    expect((await read(gm)).encounter?.activeActorId).toBe('scout');
+    expect(await send(scout, { type: 'advance-turn' })).toBe('applied');
+    expect((await read(display)).encounter).toMatchObject({ round: 2, activeActorId: null });
+    expect(await send(gm, { type: 'end-encounter' })).toBe('applied');
+    expect((await read(guide)).encounter).toBeNull();
+    expect(await send(guide, { type: 'move', actorId: 'guide', destinationId: 'balcony' })).toBe('applied');
+
+    expect(await send(gm, {
+      type: 'start-encounter', entries: [{ actorId: 'guide', mode: 'rolled', modifier: 5 }],
+    })).toBe('applied');
+    const [rolled] = (await read(gm)).encounter?.entries ?? [];
+    expect(rolled?.roll).toMatchObject({ modifier: 5 });
+    expect(rolled?.score).toBe(rolled!.roll!.face + 5);
+    expect((await read(guide)).encounter?.entries[0]).not.toHaveProperty('roll');
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('pre-invite databases keep their live seat credentials after the additive migration', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'atlas-seat-migration-'));
   const path = join(directory, 'atlas.sqlite');

@@ -92,6 +92,15 @@ with the GM and the roller, and **Only me** keeps the result in the roller's
 view. The host rolls once per command and saves the raw faces, modifier, and
 total. Each seat sees up to its 25 most recent visible rolls.
 
+### Run initiative
+
+In **Initiative**, the GM selects participants and rolls d20 plus a modifier
+or enters scores from physical dice. Ties follow the participant list shown
+at setup. The active player can move their own token and end their turn.
+The GM can advance any turn and end the encounter to resume free movement.
+The host saves the active order and round. Hidden participants appear as an
+unrevealed turn until visible to the viewer.
+
 ## Back up and restore the inn
 
 Run these commands on the host PC. Set `ATLAS_DB_PATH` to the same file used

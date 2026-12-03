@@ -114,6 +114,36 @@ form.map-controls {
   overflow-wrap: anywhere;
 }
 
+.initiative-setup {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.initiative-setup > button {
+  justify-self: start;
+}
+
+.initiative-setup > label, .initiative-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.initiative-row {
+  justify-content: space-between;
+  margin-top: 8px;
+}
+
+.initiative-number {
+  margin-right: 8px;
+}
+
+.initiative-row input[type="checkbox"] {
+  min-height: auto;
+}
+
 button[aria-pressed="true"] {
   border-color: #bce1cb;
   background: #bce1cb;

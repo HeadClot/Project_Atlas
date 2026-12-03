@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { initiativeLimit, initiativeModifierLimit } from '../../domain/src/encounter.ts';
 import { rollAudiences } from '../../domain/src/roll.ts';
 import { maxDiceCount, maxDiceModifier, maxDiceNotationLength, maxDieSides } from '../../rules-sdk/src/dice.ts';
 
@@ -49,6 +50,12 @@ const viewVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export const innCommandId = z.uuid();
 const commandFields = { commandId: innCommandId, viewVersion };
 const commandTarget = z.string().min(1).max(128);
+const initiativeScore = z.int().min(-initiativeLimit).max(initiativeLimit);
+const initiativeModifier = z.int().min(-initiativeModifierLimit).max(initiativeModifierLimit);
+const initiativeInput = z.discriminatedUnion('mode', [
+  z.strictObject({ actorId: commandTarget, mode: z.literal('manual'), score: initiativeScore }),
+  z.strictObject({ actorId: commandTarget, mode: z.literal('rolled'), modifier: initiativeModifier }),
+]);
 export const innRollAudience = z.enum(rollAudiences);
 export const innCommand = z.discriminatedUnion('type', [
   z.strictObject({ ...commandFields, type: z.literal('move'), actorId: commandTarget, destinationId: commandTarget }),
@@ -57,6 +64,11 @@ export const innCommand = z.discriminatedUnion('type', [
     ...commandFields, type: z.literal('roll-dice'),
     notation: z.string().min(1).max(maxDiceNotationLength), audience: innRollAudience,
   }),
+  z.strictObject({
+    ...commandFields, type: z.literal('start-encounter'), entries: z.array(initiativeInput).min(1).max(32),
+  }),
+  z.strictObject({ ...commandFields, type: z.literal('advance-turn') }),
+  z.strictObject({ ...commandFields, type: z.literal('end-encounter') }),
 ]);
 
 const innRoll = z.object({
@@ -76,6 +88,14 @@ export const innSessionView = z.object({
   movableTokenIds: z.array(id),
   scene: innSnapshot,
   rolls: z.array(innRoll),
+  encounter: z.object({
+    round: z.int().positive(),
+    activeActorId: commandTarget.nullable(),
+    entries: z.array(z.object({
+      actorId: commandTarget, label: z.string(), score: initiativeScore,
+      roll: z.object({ face: z.int().min(1).max(20), modifier: initiativeModifier }).optional(),
+    })),
+  }).nullable(),
 });
 
 const innCommandResult = z.enum(['applied', 'stale', 'unavailable', 'conflict']);

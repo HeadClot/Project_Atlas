@@ -31,6 +31,8 @@ export function resolveScene(scene: Scene, audience: Audience, command: Command)
   const actor = scene.tokens.find(token => token.id === command.actorId);
   if (!actor || audience.role === 'display') return unavailable;
   if (audience.role === 'player' && (actor.gmOnly || actor.ownerId !== audience.userId)) return unavailable;
+  if (audience.role === 'player' && scene.encounter &&
+      scene.encounter.order[scene.encounter.activeIndex]?.actorId !== actor.id) return unavailable;
   const allowedCells = new Set(scene.cells.filter(cell => audience.role === 'gm' || !cell.gmOnly).map(cell => cell.id));
   const occupied = new Set(scene.tokens.filter(token => token !== actor).map(token => token.cellId));
   const blocking = new Set(scene.walls.filter(wall => wall.hp > 0).map(wall => wall.id));
