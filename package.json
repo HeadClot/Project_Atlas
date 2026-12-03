@@ -11,6 +11,8 @@
     "dev:host": "corepack pnpm --filter @atlas/host dev",
     "dev:web": "corepack pnpm --filter @atlas/web dev",
     "start": "node apps/host/src/server.ts --serve-web",
+    "storage:backup": "node apps/host/src/backup-cli.ts backup",
+    "storage:restore": "node apps/host/src/backup-cli.ts restore",
     "typecheck": "tsc --noEmit && corepack pnpm --filter @atlas/web typecheck",
     "build": "corepack pnpm typecheck && corepack pnpm --filter @atlas/web build",
     "lint": "eslint .",

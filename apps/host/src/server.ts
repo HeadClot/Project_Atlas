@@ -5,6 +5,7 @@ import { healthResponse } from '@atlas/protocol';
 import { openDatabase } from '@atlas/storage';
 import Fastify from 'fastify';
 import type { FastifyInstance, RawServerBase } from 'fastify';
+import { hostDatabasePath } from './database-path.ts';
 import { hostConfig } from './host-config.ts';
 import { registerInnDemo } from './inn-demo.ts';
 import { registerInnSessions } from './inn-sessions.ts';
@@ -17,9 +18,7 @@ if (serveWeb && !existsSync(resolve(webDist, 'index.html'))) {
   throw new Error('Build the web client with corepack pnpm build before starting the Atlas host');
 }
 
-const defaultPath = fileURLToPath(new URL('../../../data/atlas-dev.sqlite', import.meta.url));
-const configuredPath = process.env.ATLAS_DB_PATH ?? defaultPath;
-const databasePath = configuredPath === ':memory:' ? configuredPath : resolve(configuredPath);
+const databasePath = hostDatabasePath();
 if (databasePath !== ':memory:') {
   mkdirSync(dirname(databasePath), { recursive: true });
 }

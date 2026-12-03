@@ -84,3 +84,23 @@ current guest credential and any pending invite for that seat.
 
 The inn has two fixed player seats and one table display.
 
+## Back up and restore the inn
+
+Run these commands on the host PC. Set `ATLAS_DB_PATH` to the same file used
+by the running host if you use a custom database path.
+
+1. Run `corepack pnpm storage:backup "<existing output directory>"` during or
+   after play. Atlas creates a dated backup directory with the SQLite snapshot
+   and its checksum manifest. Keep the directory together and restrict access
+   to it because it contains private campaign state.
+2. Run `corepack pnpm storage:restore "<backup directory>" "<new restore directory>"`.
+   The parent must exist. Atlas verifies the checksum, SQLite integrity, and
+   schema, then prints the session count and the restored database path. The
+   original database and backup stay available.
+3. Stop the host, point `ATLAS_DB_PATH` at the restored `atlas.sqlite`, and
+   start the host again. Open the saved GM link to check the restored table.
+   To roll back, stop the host and switch `ATLAS_DB_PATH` back to the original.
+
+Restoring rolls play and seat access back to the snapshot. Revoke any restored
+credentials that should stay disabled before returning the table to play.
+
