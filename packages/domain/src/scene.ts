@@ -1,5 +1,5 @@
 import type { Encounter } from './encounter.ts';
-import type { StrikeRecord } from './combat.ts';
+import type { CombatProfile, StrikeRecord } from './combat.ts';
 import type { FogCells, FogSeat } from './fog.ts';
 
 export interface Point {
@@ -62,6 +62,7 @@ export interface Scene {
   readonly tokens: readonly Token[];
   readonly encounter?: Encounter;
   readonly hitPoints?: Readonly<Record<string, number>>;
+  readonly combatProfiles?: Readonly<Record<string, CombatProfile>>;
   readonly strikes?: Readonly<Record<string, StrikeRecord>>;
   readonly gridSize?: number;
   readonly exploration?: Readonly<Record<string, TerrainProjection>>;

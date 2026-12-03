@@ -110,6 +110,14 @@ test('an inn command commits once, persists across reopen, and exposes only each
     expect(JSON.stringify(breached)).not.toMatch(/loft-keeper|concealed-loft|player-one|revision/i);
     expect(JSON.stringify(breached.scene)).not.toMatch(/maxHp/i);
     expect(breached.combat.combatants.find(actor => actor.id === 'sentry')?.hp).toBeUndefined();
+    const profile = { maxHp: 16, armorClass: 15, attackBonus: 4, damageSides: 8, damageBonus: 3 };
+    const edit = { type: 'edit-combat-profile', actorId: 'sentry', commandId: randomUUID(), profile, hp: 14 };
+    expect(await send(scout, { ...edit, viewVersion: breached.viewVersion })).toBe('unavailable');
+    expect(await send(gmToken, { ...edit, viewVersion: (await read(gmToken)).viewVersion })).toBe('applied');
+    expect((await read(gmToken)).combat.combatants.find(actor => actor.id === 'sentry')).toMatchObject({ ...profile, hp: 14 });
+    expect((await read(scout)).combat.combatants.find(actor => actor.id === 'sentry')).toEqual({
+      id: 'sentry', label: 'Storehouse Sentry', down: false,
+    });
   } finally {
     await app.close();
     rmSync(directory, { recursive: true, force: true });

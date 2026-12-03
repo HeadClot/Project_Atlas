@@ -137,7 +137,10 @@ on the same floor if the line of effect is clear. The starter strike is
 d20 + 3 against AC 12, with 1d6 + 2 damage on a hit and a second damage die
 on a critical hit. Each combatant starts at 12 HP. The host saves damage and
 allows one strike per turn. Players see their own HP and whether other
-visible tokens are standing or down. The GM can restore a token to full HP.
+visible tokens are standing or down. Under **Combat profiles**, the GM can
+set current and maximum HP, armor class, attack modifier, damage die, and
+damage modifier independently for each token. The GM can also restore a
+token to full HP.
 [D&D attack and damage rules](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game)
 
 ### Start from a Universal VTT map

@@ -1,5 +1,5 @@
-import { currentHp, starterHitPoints } from '../../domain/src/combat.ts';
-import type { StrikeResult } from '../../domain/src/combat.ts';
+import { combatProfile, currentHp, starterProfile } from '../../domain/src/combat.ts';
+import type { CombatProfile, StrikeResult } from '../../domain/src/combat.ts';
 import type { Audience, Scene, SceneProjection } from '../../domain/src/scene.ts';
 import { eye, intersectsSegment, intersectsWall } from './spatial.ts';
 
@@ -27,13 +27,14 @@ function attackOptions(scene: Scene, audience: Audience, view: SceneProjection) 
 }
 
 export function resolveStrike(
-  scene: Scene, audience: Audience, view: SceneProjection, targetId: string, roll: () => StrikeResult,
+  scene: Scene, audience: Audience, view: SceneProjection, targetId: string,
+  roll: (attacker: CombatProfile, targetArmor: number) => StrikeResult,
 ): Scene | undefined {
   const options = attackOptions(scene, audience, view);
   if (!scene.encounter || !options?.targets.includes(targetId)) return undefined;
-  const result = roll();
   const revision = scene.revision + 1;
   const { actorId } = options;
+  const result = roll(combatProfile(scene, actorId), combatProfile(scene, targetId).armorClass);
   return {
     ...scene, revision, mapHistory: undefined, encounter: { ...scene.encounter, attackUsed: true },
     hitPoints: { ...scene.hitPoints, [targetId]: Math.max(0, currentHp(scene, targetId) - result.damage) },
@@ -46,7 +47,7 @@ export function projectCombat(scene: Scene, audience: Audience, view: SceneProje
     const hp = currentHp(scene, id);
     return {
       id, label, down: hp === 0,
-      ...(audience.role === 'gm' || owned.includes(id) ? { hp, maxHp: starterHitPoints } : {}),
+      ...(audience.role === 'gm' || owned.includes(id) ? { hp, ...combatProfile(scene, id) } : {}),
     };
   });
   const visible = new Map(view.tokens.map(token => [token.id, token.label]));
@@ -59,6 +60,7 @@ export function projectCombat(scene: Scene, audience: Audience, view: SceneProje
     lastStrike: strike ? {
       actor: visible.get(strike.actorId), target: visible.get(strike.targetId),
       face: strike.face, total: strike.total, outcome: strike.outcome, damageFaces: strike.damageFaces, damage: strike.damage,
+      damageBonus: strike.damageBonus ?? starterProfile.damageBonus,
     } : null,
   };
 }

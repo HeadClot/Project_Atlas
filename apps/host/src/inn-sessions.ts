@@ -7,7 +7,7 @@ import {
 } from '@atlas/protocol';
 import type { FastifyInstance, RawServerBase } from 'fastify';
 import type { Audience, Scene, TerrainProjection } from '../../../packages/domain/src/scene.ts';
-import { currentHp, starterHitPoints } from '../../../packages/domain/src/combat.ts';
+import { combatProfile, currentHp } from '../../../packages/domain/src/combat.ts';
 import { fogSeats } from '../../../packages/domain/src/fog.ts';
 import { editMap } from '../../../packages/map-authoring/src/edit.ts';
 import { recordMapEdit, replayMapEdit } from '../../../packages/map-authoring/src/history.ts';
@@ -237,16 +237,20 @@ export function registerInnSessions<Server extends RawServerBase>(
         if (view.viewVersion !== viewVersion) return { result: 'stale' };
         if (intent.type === 'strike') {
           const updated = resolveStrike(scene, audiences[seat], view.scene, intent.targetId,
-            () => rollStrike(sides => randomInt(1, sides + 1)));
+            (attacker, armorClass) => rollStrike(sides => randomInt(1, sides + 1), attacker, armorClass));
           return updated ? { result: 'applied', scene: updated } : { result: 'unavailable' };
         }
-        if (intent.type === 'restore-actor-hp') {
+        if (intent.type === 'restore-actor-hp' || intent.type === 'edit-combat-profile') {
           const { actorId } = intent;
-          if (seat !== 'gm' || !scene.tokens.some(actor => actor.id === actorId) || currentHp(scene, actorId) === starterHitPoints) {
+          if (seat !== 'gm' || !scene.tokens.some(actor => actor.id === actorId)) return { result: 'unavailable' };
+          const profile = intent.type === 'edit-combat-profile' ? intent.profile : combatProfile(scene, actorId);
+          const hp = intent.type === 'edit-combat-profile' ? intent.hp : profile.maxHp;
+          if (hp > profile.maxHp || (intent.type === 'restore-actor-hp' && currentHp(scene, actorId) === hp)) {
             return { result: 'unavailable' };
           }
           return { result: 'applied', scene: {
-            ...scene, revision: scene.revision + 1, hitPoints: { ...scene.hitPoints, [actorId]: starterHitPoints },
+            ...scene, revision: scene.revision + 1, hitPoints: { ...scene.hitPoints, [actorId]: hp },
+            combatProfiles: { ...scene.combatProfiles, [actorId]: profile },
           } };
         }
         if (intent.type === 'set-fog' || intent.type === 'reset-exploration') {

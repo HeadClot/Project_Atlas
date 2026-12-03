@@ -9,9 +9,16 @@ const gm = { role: 'gm' } as const;
 const scout = { role: 'player', userId: 'player-one' } as const;
 
 test('strike uses an explicit miss and doubles damage dice on a critical hit', () => {
-  expect(rollStrike(() => 1)).toEqual({ face: 1, total: 4, outcome: 'miss', damageFaces: [], damage: 0 });
+  expect(rollStrike(() => 1)).toEqual({ face: 1, total: 4, outcome: 'miss', damageFaces: [], damage: 0, damageBonus: 2 });
   expect(rollStrike(sides => sides === 20 ? 9 : 5)).toMatchObject({ outcome: 'hit', damage: 7 });
-  expect(rollStrike(sides => sides)).toEqual({ face: 20, total: 23, outcome: 'critical', damageFaces: [6, 6], damage: 14 });
+  expect(rollStrike(sides => sides)).toEqual({
+    face: 20, total: 23, outcome: 'critical', damageFaces: [6, 6], damage: 14, damageBonus: 2,
+  });
+  const attacker = { maxHp: 9, armorClass: 10, attackBonus: 7, damageSides: 8, damageBonus: -3 };
+  expect(rollStrike(() => 8, attacker, 16)).toMatchObject({ outcome: 'miss' });
+  expect(rollStrike(sides => sides === 20 ? 9 : 1, attacker, 16)).toMatchObject({
+    outcome: 'hit', total: 16, damageFaces: [1], damage: 0, damageBonus: -3,
+  });
 });
 
 test('walls still block targets in the GM view and a strike spends the active turn attack', () => {

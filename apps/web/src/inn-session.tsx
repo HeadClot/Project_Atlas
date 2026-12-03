@@ -5,7 +5,7 @@ import type { FormEvent } from 'react';
 import type { EncounterCommand } from '../../../packages/domain/src/encounter.ts';
 import { floorLabels, InnMap } from './inn-demo.tsx';
 import { InnDice } from './inn-dice.tsx';
-import { InnCombat } from './inn-combat.tsx';
+import { InnCombat, InnCombatProfiles } from './inn-combat.tsx';
 import { InnEncounter } from './inn-encounter.tsx';
 import { InnFog } from './inn-fog.tsx';
 import { InnMapImport } from './inn-map-import.tsx';
@@ -20,6 +20,7 @@ type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'des
   | EncounterCommand
   | { type: 'strike'; targetId: string }
   | { type: 'restore-actor-hp'; actorId: string }
+  | Pick<Extract<Command, { type: 'edit-combat-profile' }>, 'type' | 'actorId' | 'profile' | 'hp'>
   | ReturnType<typeof innFogAction.parse>
   | { type: 'undo-map-edit' | 'redo-map-edit' }
   | ReturnType<typeof innMapEdit.parse>;
@@ -306,6 +307,7 @@ function LiveInn({ token }: { token: string }) {
       {view?.role === 'gm' && <InnMapEditor view={view} token={token} disabled={!canAct} onApply={submit}
         onHistory={action => submit({ type: action === 'undo' ? 'undo-map-edit' : 'redo-map-edit' })} />}
       {view?.role === 'gm' && <InnFog view={view} disabled={!canAct} submit={submit} />}
+      {view?.role === 'gm' && <InnCombatProfiles view={view} disabled={!canAct} submit={submit} />}
       {view?.role === 'gm' && (
         <form className="map-controls" onSubmit={damageWall}>
           <label>Wall

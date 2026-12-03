@@ -79,6 +79,14 @@ const viewVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export const innCommandId = z.uuid();
 const commandFields = { commandId: innCommandId, viewVersion };
 const commandTarget = z.string().min(1).max(128);
+const hpValue = z.int().min(0).max(10000);
+export const innCombatProfile = z.strictObject({
+  maxHp: z.int().min(1).max(10000),
+  armorClass: z.int().min(1).max(40),
+  attackBonus: z.int().min(-20).max(20),
+  damageSides: z.int().min(2).max(20),
+  damageBonus: z.int().min(-20).max(20),
+});
 export const innFogTarget = z.enum(fogTargets);
 export const innFogMode = z.enum(fogModes);
 const fogFields = {
@@ -130,6 +138,9 @@ export const innCommand = z.discriminatedUnion('type', [
   z.strictObject({ ...commandFields, ...resetFogFields }),
   z.strictObject({ ...commandFields, type: z.literal('strike'), targetId: commandTarget }),
   z.strictObject({ ...commandFields, type: z.literal('restore-actor-hp'), actorId: commandTarget }),
+  z.strictObject({
+    ...commandFields, type: z.literal('edit-combat-profile'), actorId: commandTarget, profile: innCombatProfile, hp: hpValue,
+  }),
 ]);
 
 const innRoll = z.object({
@@ -154,15 +165,14 @@ export const innSessionView = z.object({
   fog: z.partialRecord(innGuestSeat, z.record(commandTarget, z.enum(['reveal', 'conceal']))).optional(),
   fogCellIds: z.array(commandTarget).optional(),
   combat: z.object({
-    combatants: z.array(z.object({
-      id: commandTarget, label: z.string(), down: z.boolean(), hp: z.int().nonnegative().optional(),
-      maxHp: z.int().positive().optional(),
+    combatants: z.array(innCombatProfile.partial().extend({
+      id: commandTarget, label: z.string(), down: z.boolean(), hp: hpValue.optional(),
     })),
     attack: z.object({ actorId: commandTarget, targets: z.array(commandTarget) }).nullable(),
     lastStrike: z.object({
       actor: z.string(), target: z.string(), face: z.int().min(1).max(20), total: z.int(),
-      outcome: z.enum(['miss', 'hit', 'critical']), damageFaces: z.array(z.int().min(1).max(6)).max(2),
-      damage: z.int().min(0).max(14),
+      outcome: z.enum(['miss', 'hit', 'critical']), damageFaces: z.array(z.int().min(1).max(20)).max(2),
+      damage: z.int().min(0).max(60), damageBonus: z.int().min(-20).max(20),
     }).nullable(),
   }),
   encounter: z.object({

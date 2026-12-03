@@ -19,6 +19,12 @@ test('a player strikes once on their turn and the session recovers the same roll
       { actorId: 'sentry', mode: 'manual', score: 10 },
     ],
   });
+  await page.goto(`/inn#${gm}`);
+  await page.getByText('Combat profiles', { exact: true }).click();
+  await page.getByLabel('Combatant').selectOption('scout');
+  await page.getByLabel('Attack modifier').fill('7');
+  await page.getByRole('button', { name: 'Save combat profile' }).click();
+  await expect(page.getByText('Action applied.', { exact: true })).toBeVisible();
   const issued = await request.post('/api/inn-session/seats/scout/invite', { headers });
   const { invite } = await issued.json();
   await page.goto(`/inn#invite=${invite}`);
@@ -29,6 +35,7 @@ test('a player strikes once on their turn and the session recovers the same roll
   const result = combat.getByText(/Scout → Storehouse Sentry · (miss|hit|critical) · d20/);
   await expect(result).toBeVisible();
   const saved = await result.textContent();
+  expect(saved).toContain('+ 7 =');
   await expect(combat.getByRole('button', { name: 'Strike', exact: true })).toHaveCount(0);
   await page.reload();
   await expect(result).toHaveText(saved!);
