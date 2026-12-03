@@ -39,6 +39,12 @@ prints its address, double-click [Open-Atlas-Browser.bat](Open-Atlas-Browser.bat
 to open Atlas in your default browser. Keep the server window open while you play.
 If you set host options in a terminal, run both launchers from that same environment.
 After updating the source, run `corepack pnpm build` to refresh an existing build.
+The Windows launchers use port 3002 by default so they can run alongside the
+development API on port 3001. To choose another port, pass it to both launchers,
+for example `./Start-Atlas-Server.bat 3003` and `./Open-Atlas-Browser.bat 3003`
+from separate PowerShell windows. Both honor `ATLAS_HOST_PORT` when called without
+a port argument. If the built Atlas app already owns the port, the server
+launcher points you to that instance.
 
 For a trusted local network, set `ATLAS_LAN_ADDRESS` to the private IPv4
 address assigned to the host PC. Set `ATLAS_TLS_CERT` and `ATLAS_TLS_KEY` to

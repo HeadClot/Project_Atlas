@@ -1,6 +1,8 @@
 @echo off
 setlocal
 pushd "%~dp0" || exit /b 1
+if not "%~1"=="" set "ATLAS_HOST_PORT=%~1"
+if not defined ATLAS_HOST_PORT set "ATLAS_HOST_PORT=3002"
 
 where node.exe >nul 2>&1
 if errorlevel 1 (

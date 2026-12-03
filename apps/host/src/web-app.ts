@@ -6,6 +6,7 @@ const assetTypes: Readonly<Partial<Record<string, string>>> = {
   js: 'text/javascript; charset=utf-8',
   css: 'text/css; charset=utf-8',
 };
+export const atlasWebHeader = 'x-atlas-web';
 
 export function registerWebApp<Server extends RawServerBase>(app: FastifyInstance<Server>, dist: string) {
   const index = readFileSync(join(dist, 'index.html'));
@@ -19,7 +20,8 @@ export function registerWebApp<Server extends RawServerBase>(app: FastifyInstanc
 
   for (const route of ['/', '/inn']) {
     app.get(route, async (_request, reply) => {
-      return reply.header('Cache-Control', 'no-store').type('text/html; charset=utf-8').send(index);
+      return reply.header(atlasWebHeader, '1').header('Cache-Control', 'no-store')
+        .type('text/html; charset=utf-8').send(index);
     });
   }
   app.get<{ Params: { file: string } }>('/assets/:file', async (request, reply) => {

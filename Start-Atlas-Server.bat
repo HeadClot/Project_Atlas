@@ -1,6 +1,8 @@
 @echo off
 setlocal
 pushd "%~dp0" || exit /b 1
+if not "%~1"=="" set "ATLAS_HOST_PORT=%~1"
+if not defined ATLAS_HOST_PORT set "ATLAS_HOST_PORT=3002"
 
 where node.exe >nul 2>&1
 if errorlevel 1 (
@@ -21,7 +23,13 @@ if not exist "apps\web\dist\index.html" (
 )
 
 echo Starting Atlas. Keep this window open while you play.
-node apps\host\src\server.ts --serve-web
+node apps\host\src\server.ts --serve-web --reuse-web
+if errorlevel 11 goto failed
+if errorlevel 10 (
+    pause
+    popd
+    exit /b 0
+)
 if errorlevel 1 goto failed
 popd
 exit /b 0
