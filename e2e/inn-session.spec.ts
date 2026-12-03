@@ -5,9 +5,11 @@ test('GM, Guide and display share a live inn and retain it on reload', async ({ 
   await page.getByRole('link', { name: 'Play the inn' }).click();
   await page.getByRole('button', { name: 'Start inn session' }).click();
   await expect(page.getByText('Connected as GM.')).toBeVisible();
-  await page.getByText('Seat links', { exact: true }).click();
-  const guideLink = await page.getByRole('link', { name: 'Guide player' }).getAttribute('href');
-  const displayLink = await page.getByRole('link', { name: 'Table display' }).getAttribute('href');
+  await page.getByText('Manage seats', { exact: true }).click();
+  await page.getByRole('button', { name: 'Invite Guide player' }).click();
+  const guideLink = await page.getByRole('link', { name: 'Guide player invite link' }).getAttribute('href');
+  await page.getByRole('button', { name: 'Invite Table display' }).click();
+  const displayLink = await page.getByRole('link', { name: 'Table display invite link' }).getAttribute('href');
   expect(guideLink).toBeTruthy();
   expect(displayLink).toBeTruthy();
 
@@ -16,6 +18,10 @@ test('GM, Guide and display share a live inn and retain it on reload', async ({ 
   const guideMap = guide.getByRole('region', { name: 'Live inn' });
   try {
     await Promise.all([guide.goto(guideLink!), display.goto(displayLink!)]);
+    await Promise.all([
+      guide.getByRole('button', { name: 'Join session' }).click(),
+      display.getByRole('button', { name: 'Join session' }).click(),
+    ]);
     await expect(guide.getByText('Connected as Player.')).toBeVisible();
     await expect(display.getByText('Connected as Table display.')).toBeVisible();
     await expect(guide.getByLabel('Token')).toHaveValue('guide');
@@ -38,6 +44,13 @@ test('GM, Guide and display share a live inn and retain it on reload', async ({ 
     await guide.reload();
     await expect(guideMap.getByLabel('Floor')).toHaveValue('upper');
     await expect(guideMap.getByText('Guide', { exact: true })).toBeVisible();
+
+    await page.reload();
+    await page.getByText('Manage seats', { exact: true }).click();
+    await page.getByRole('button', { name: 'Revoke Guide player' }).click();
+    await expect(guide.getByText('This session link is unavailable.')).toBeVisible();
+    await expect(guideMap.getByText('Guide', { exact: true })).toHaveCount(0);
+    await expect(guide.getByRole('button', { name: 'Move token' })).toHaveCount(0);
   } finally {
     await Promise.all([guide.close(), display.close()]);
   }

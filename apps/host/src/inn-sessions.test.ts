@@ -1,22 +1,43 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { innCommandResponse, innSessionLinks, innSessionView } from '@atlas/protocol';
+import { innCommandResponse, innGuestAccess, innInvite, innSeatStatuses, innSessionStart, innSessionView } from '@atlas/protocol';
 import { openDatabase } from '@atlas/storage';
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
 import { registerInnSessions } from './inn-sessions.ts';
+import { createInn } from '../../../packages/test-fixtures/src/inn.ts';
 
-function openHost(path: string) {
+function openHost(path: string, now?: () => number) {
   const database = openDatabase(path);
   const app = Fastify();
   app.addHook('onClose', () => database.close());
-  registerInnSessions(app, database);
+  registerInnSessions(app, database, now);
   return app;
 }
 
 const authorization = (token: string) => ({ authorization: `Bearer ${token}` });
+const proof = () => randomBytes(32).toString('hex');
+
+async function issue(app: ReturnType<typeof openHost>, gm: string, seat: string) {
+  const response = await app.inject({
+    method: 'POST', url: `/api/inn-session/seats/${seat}/invite`, headers: authorization(gm),
+  });
+  expect(response.statusCode).toBe(201);
+  return innInvite.parse(response.json());
+}
+
+function redeem(app: ReturnType<typeof openHost>, invite: string, redemptionProof: string) {
+  return app.inject({
+    method: 'POST', url: '/api/inn-session/join', payload: { invite, proof: redemptionProof },
+  });
+}
+
+async function joinSeat(app: ReturnType<typeof openHost>, gm: string, seat: string) {
+  const { invite } = await issue(app, gm, seat);
+  return innGuestAccess.parse((await redeem(app, invite, proof())).json()).accessToken;
+}
 
 test('an inn command commits once, persists across reopen, and exposes only each seat’s projection', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'atlas-inn-'));
@@ -26,7 +47,9 @@ test('an inn command commits once, persists across reopen, and exposes only each
     const started = await app.inject({ method: 'POST', url: '/api/inn-sessions', payload: {} });
     expect(started.statusCode).toBe(201);
     expect(started.headers['cache-control']).toBe('no-store');
-    const links = innSessionLinks.parse(started.json());
+    const { gm: gmToken } = innSessionStart.parse(started.json());
+    const scout = await joinSeat(app, gmToken, 'scout');
+    const displayToken = await joinSeat(app, gmToken, 'display');
     const read = async (token: string) => innSessionView.parse((await app.inject({
       url: '/api/inn-session', headers: authorization(token),
     })).json());
@@ -35,9 +58,9 @@ test('an inn command commits once, persists across reopen, and exposes only each
     })).json()).result;
 
     expect((await app.inject({ url: '/api/inn-session' })).statusCode).toBe(401);
-    const gm = await read(links.gm);
-    const initial = await read(links.scout);
-    const display = await read(links.display);
+    const gm = await read(gmToken);
+    const initial = await read(scout);
+    const display = await read(displayToken);
     expect(gm.scene.tokens.map(token => token.id)).toContain('loft-keeper');
     expect(initial.scene.tokens.map(token => token.id)).toEqual(['scout']);
     expect(initial.movableTokenIds).toEqual(['scout']);
@@ -46,35 +69,133 @@ test('an inn command commits once, persists across reopen, and exposes only each
       type: 'damage-wall', wallId: 'stone-south', commandId: randomUUID(),
       viewVersion: gm.viewVersion, damage: 12,
     };
-    expect(await send(links.display, { ...damage, viewVersion: display.viewVersion })).toBe('unavailable');
-    expect(await send(links.scout, { ...damage, viewVersion: initial.viewVersion })).toBe('unavailable');
-    expect(await send(links.scout, {
+    expect(await send(displayToken, { ...damage, viewVersion: display.viewVersion })).toBe('unavailable');
+    expect(await send(scout, { ...damage, viewVersion: initial.viewVersion })).toBe('unavailable');
+    expect(await send(scout, {
       type: 'move', commandId: randomUUID(), viewVersion: initial.viewVersion,
       actorId: 'scout', destinationId: 'concealed-loft',
     })).toBe('unavailable');
     const stale = { ...damage, commandId: randomUUID(), damage: 30 };
-    expect(await send(links.gm, damage)).toBe('applied');
-    expect(await send(links.gm, stale)).toBe('stale');
-    expect((await read(links.scout)).viewVersion).toBe(initial.viewVersion);
+    expect(await send(gmToken, damage)).toBe('applied');
+    expect(await send(gmToken, stale)).toBe('stale');
+    expect((await read(scout)).viewVersion).toBe(initial.viewVersion);
 
     await app.close();
     app = openHost(path);
-    expect(await send(links.gm, damage)).toBe('applied');
-    expect(await send(links.gm, { ...damage, damage: 30 })).toBe('conflict');
-    expect(await send(links.gm, {
-      ...damage, commandId: randomUUID(), viewVersion: (await read(links.gm)).viewVersion, damage: 17,
+    expect(await send(gmToken, damage)).toBe('applied');
+    expect(await send(gmToken, { ...damage, damage: 30 })).toBe('conflict');
+    expect(await send(gmToken, {
+      ...damage, commandId: randomUUID(), viewVersion: (await read(gmToken)).viewVersion, damage: 17,
     })).toBe('applied');
-    expect((await read(links.scout)).scene.tokens.map(token => token.id)).toEqual(['scout']);
-    expect(await send(links.gm, {
-      ...damage, commandId: randomUUID(), viewVersion: (await read(links.gm)).viewVersion, damage: 5,
+    expect((await read(scout)).scene.tokens.map(token => token.id)).toEqual(['scout']);
+    expect(await send(gmToken, {
+      ...damage, commandId: randomUUID(), viewVersion: (await read(gmToken)).viewVersion, damage: 5,
     })).toBe('applied');
-    const breached = await read(links.scout);
+    const breached = await read(scout);
     expect(breached.scene.tokens.map(token => token.id)).toEqual(['scout', 'sentry']);
     expect(breached.scene.walls.find(wall => wall.id === 'stone-south')?.stage).toBe('destroyed');
     expect(breached.scene.passages).toContainEqual({ from: 'hall', to: 'store', kind: 'walk' });
     expect(JSON.stringify(breached)).not.toMatch(/loft-keeper|concealed-loft|player-one|maxHp|revision/i);
   } finally {
     await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('seat invites expire, accept one claimant, and support replacement and revocation', async () => {
+  let now = Date.UTC(2026, 11, 2);
+  const app = openHost(':memory:', () => now);
+  try {
+    const started = await app.inject({ method: 'POST', url: '/api/inn-sessions', payload: {} });
+    const { gm } = innSessionStart.parse(started.json());
+    const read = (token: string) => app.inject({ url: '/api/inn-session', headers: authorization(token) });
+    const seatStatus = async () => innSeatStatuses.parse((await app.inject({
+      url: '/api/inn-session/seats', headers: authorization(gm),
+    })).json()).guide;
+
+    const expired = await issue(app, gm, 'guide');
+    expect(await seatStatus()).toEqual({ active: false, inviteExpiresAt: expired.expiresAt });
+    now = expired.expiresAt;
+    expect((await redeem(app, expired.invite, proof())).statusCode).toBe(404);
+    expect(await seatStatus()).toEqual({ active: false, inviteExpiresAt: null });
+
+    const superseded = await issue(app, gm, 'guide');
+    const { invite } = await issue(app, gm, 'guide');
+    expect((await redeem(app, superseded.invite, proof())).statusCode).toBe(404);
+    expect((await read(invite)).statusCode).toBe(401);
+    const claimants = [proof(), proof()];
+    const attempts = await Promise.all(claimants.map(claim => redeem(app, invite, claim)));
+    expect(attempts.map(attempt => attempt.statusCode).sort()).toEqual([200, 404]);
+    const winner = attempts.findIndex(attempt => attempt.statusCode === 200);
+    const first = innGuestAccess.parse(attempts[winner]?.json()).accessToken;
+    expect(innGuestAccess.parse((await redeem(app, invite, claimants[winner]!)).json()).accessToken).toBe(first);
+    expect(await seatStatus()).toEqual({ active: true, inviteExpiresAt: null });
+
+    expect((await app.inject({
+      method: 'POST', url: '/api/inn-session/seats/scout/invite', headers: authorization(first),
+    })).statusCode).toBe(403);
+    const replacement = await issue(app, gm, 'guide');
+    expect((await read(first)).statusCode).toBe(200);
+    const second = innGuestAccess.parse((await redeem(app, replacement.invite, proof())).json()).accessToken;
+    expect((await read(first)).statusCode).toBe(401);
+    const secondView = innSessionView.parse((await read(second)).json());
+    expect(secondView.movableTokenIds).toEqual(['guide']);
+
+    const pending = await issue(app, gm, 'guide');
+    expect((await app.inject({
+      method: 'DELETE', url: '/api/inn-session/seats/guide', headers: authorization(gm),
+    })).statusCode).toBe(204);
+    expect((await read(second)).statusCode).toBe(401);
+    expect((await redeem(app, pending.invite, proof())).statusCode).toBe(404);
+    expect((await app.inject({
+      method: 'POST', url: '/api/inn-session/commands', headers: authorization(second),
+      payload: {
+        commandId: randomUUID(), viewVersion: secondView.viewVersion, type: 'move',
+        actorId: 'guide', destinationId: 'balcony-landing',
+      },
+    })).statusCode).toBe(401);
+    expect(await seatStatus()).toEqual({ active: false, inviteExpiresAt: null });
+  } finally {
+    await app.close();
+  }
+});
+
+test('pre-invite databases keep their live seat credentials after the additive migration', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'atlas-seat-migration-'));
+  const path = join(directory, 'atlas.sqlite');
+  const gm = proof();
+  const guide = proof();
+  const tokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
+  try {
+    {
+      using database = openDatabase(path);
+      database.exec(`
+        CREATE TABLE inn_session (id TEXT PRIMARY KEY, scene TEXT NOT NULL) STRICT;
+        CREATE TABLE inn_seat (
+          token_hash TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL REFERENCES inn_session(id),
+          seat TEXT NOT NULL CHECK (seat IN ('gm', 'scout', 'guide', 'display')),
+          UNIQUE (session_id, seat)
+        ) STRICT;
+      `);
+      const session = randomUUID();
+      database.prepare('INSERT INTO inn_session VALUES (?, ?)').run(session, JSON.stringify(createInn()));
+      const insert = database.prepare('INSERT INTO inn_seat VALUES (?, ?, ?)');
+      insert.run(tokenHash(gm), session, 'gm');
+      insert.run(tokenHash(guide), session, 'guide');
+      insert.run(tokenHash(proof()), session, 'scout');
+      insert.run(tokenHash(proof()), session, 'display');
+    }
+    const app = openHost(path);
+    try {
+      const view = await app.inject({ url: '/api/inn-session', headers: authorization(guide) });
+      expect(innSessionView.parse(view.json()).movableTokenIds).toEqual(['guide']);
+      const statuses = await app.inject({ url: '/api/inn-session/seats', headers: authorization(gm) });
+      expect(innSeatStatuses.parse(statuses.json()).guide).toEqual({ active: true, inviteExpiresAt: null });
+    } finally {
+      await app.close();
+    }
+  } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 });

@@ -1,11 +1,14 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { innCommand, innCommandResponse, innSessionLinks, innSessionToken, innSessionView } from '@atlas/protocol';
+import {
+  innCommand, innCommandResponse, innGuestAccess, innGuestSeat, innInvite, innInviteRedemption,
+  innSeatStatuses, innSessionStart, innSessionToken, innSessionView,
+} from '@atlas/protocol';
 import type { FastifyInstance } from 'fastify';
 import type { Audience, Scene } from '../../../packages/domain/src/scene.ts';
 import { projectScene } from '../../../packages/simulation/src/project.ts';
 import { resolveScene } from '../../../packages/simulation/src/resolve.ts';
-import { innSeats, openInnSessions } from '../../../packages/storage/src/inn-sessions.ts';
+import { openInnSessions } from '../../../packages/storage/src/inn-sessions.ts';
 import type { InnSeat } from '../../../packages/storage/src/inn-sessions.ts';
 import { createInn } from '../../../packages/test-fixtures/src/inn.ts';
 
@@ -15,6 +18,7 @@ const audiences: Record<InnSeat, Audience> = {
   guide: { role: 'player', userId: 'player-two' },
   display: { role: 'display' },
 };
+const inviteLifetimeMs = 15 * 60 * 1000;
 
 function hash(value: string) {
   return createHash('sha256').update(value).digest('hex');
@@ -42,7 +46,12 @@ function readToken(authorization: string | undefined) {
   return parsed.data;
 }
 
-export function registerInnSessions(app: FastifyInstance, database: DatabaseSync) {
+function readTokenHash(authorization: string | undefined) {
+  const token = readToken(authorization);
+  return token && hash(token);
+}
+
+export function registerInnSessions(app: FastifyInstance, database: DatabaseSync, now = Date.now) {
   const sessions = openInnSessions(database);
   app.register(async function innSessionRoutes(routes) {
     routes.addHook('onRequest', async (_request, reply) => {
@@ -53,11 +62,49 @@ export function registerInnSessions(app: FastifyInstance, database: DatabaseSync
       if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length > 0) {
         return reply.code(400).send({ message: 'Expected an empty JSON object' });
       }
-      const links = innSessionLinks.parse(Object.fromEntries(innSeats.map(seat => [seat, randomBytes(32).toString('hex')])));
-      sessions.create(randomUUID(), createInn(), {
-        gm: hash(links.gm), scout: hash(links.scout), guide: hash(links.guide), display: hash(links.display),
-      });
-      return reply.code(201).send(links);
+      const gm = randomBytes(32).toString('hex');
+      sessions.create(randomUUID(), createInn(), hash(gm));
+      return reply.code(201).send(innSessionStart.parse({ gm }));
+    });
+
+    routes.get('/api/inn-session/seats', async (request, reply) => {
+      const gmTokenHash = readTokenHash(request.headers.authorization);
+      const seats = gmTokenHash && sessions.guestStatuses(gmTokenHash, now());
+      if (!seats) return reply.code(403).send({ message: 'Seat management requires GM access' });
+      return innSeatStatuses.parse(seats);
+    });
+
+    routes.post('/api/inn-session/seats/:seat/invite', async (request, reply) => {
+      const gmTokenHash = readTokenHash(request.headers.authorization);
+      const seat = innGuestSeat.safeParse((request.params as { seat: string }).seat);
+      if (!seat.success) return reply.code(404).send({ message: 'Unknown guest seat' });
+      const invite = randomBytes(32).toString('hex');
+      const expiresAt = now() + inviteLifetimeMs;
+      if (!gmTokenHash || !sessions.issueInvite(gmTokenHash, seat.data, hash(invite), expiresAt)) {
+        return reply.code(403).send({ message: 'Seat management requires GM access' });
+      }
+      return reply.code(201).send(innInvite.parse({ invite, expiresAt }));
+    });
+
+    routes.delete('/api/inn-session/seats/:seat', async (request, reply) => {
+      const gmTokenHash = readTokenHash(request.headers.authorization);
+      const seat = innGuestSeat.safeParse((request.params as { seat: string }).seat);
+      if (!seat.success) return reply.code(404).send({ message: 'Unknown guest seat' });
+      if (!gmTokenHash || !sessions.revokeSeat(gmTokenHash, seat.data)) {
+        return reply.code(403).send({ message: 'Seat management requires GM access' });
+      }
+      return reply.code(204).send();
+    });
+
+    routes.post('/api/inn-session/join', { bodyLimit: 1024 }, async (request, reply) => {
+      const redemption = innInviteRedemption.safeParse(request.body);
+      if (!redemption.success) return reply.code(400).send({ message: 'Invalid invite redemption' });
+      const { invite, proof } = redemption.data;
+      const accessToken = createHmac('sha256', invite).update(`atlas-inn-seat-v1:${proof}`).digest('hex');
+      if (!sessions.redeemInvite(hash(invite), hash(accessToken), now())) {
+        return reply.code(404).send({ message: 'This invite is unavailable' });
+      }
+      return innGuestAccess.parse({ accessToken });
     });
 
     routes.get('/api/inn-session', async (request, reply) => {

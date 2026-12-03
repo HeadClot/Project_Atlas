@@ -22,11 +22,25 @@ export const innSnapshot = z.object({
 
 export const innSessionToken = z.string().regex(/^[a-f0-9]{64}$/);
 export const innSessionRole = z.enum(['gm', 'player', 'display']);
-export const innSessionLinks = z.strictObject({
-  gm: innSessionToken,
-  scout: innSessionToken,
-  guide: innSessionToken,
-  display: innSessionToken,
+export const innGuestSeat = z.enum(['scout', 'guide', 'display']);
+export const innSessionStart = z.strictObject({ gm: innSessionToken });
+export const innInvite = z.strictObject({
+  invite: innSessionToken,
+  expiresAt: z.int().positive(),
+});
+export const innInviteRedemption = z.strictObject({
+  invite: innSessionToken,
+  proof: innSessionToken,
+});
+export const innGuestAccess = z.strictObject({ accessToken: innSessionToken });
+const innSeatStatus = z.object({
+  active: z.boolean(),
+  inviteExpiresAt: z.int().positive().nullable(),
+});
+export const innSeatStatuses = z.strictObject({
+  scout: innSeatStatus,
+  guide: innSeatStatus,
+  display: innSeatStatus,
 });
 
 const viewVersion = z.string().regex(/^[a-f0-9]{64}$/);

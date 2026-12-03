@@ -1,16 +1,15 @@
-import { innCommandResponse, innSessionLinks, innSessionView } from '@atlas/protocol';
+import { innCommandResponse, innSessionStart, innSessionView } from '@atlas/protocol';
 import type { innCommand } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { floorLabels, InnMap } from './inn-demo.tsx';
+import { InnSeats, JoinInn, storedGuestToken } from './inn-seats.tsx';
 
 type SessionView = ReturnType<typeof innSessionView.parse>;
-type SessionLinks = ReturnType<typeof innSessionLinks.parse>;
 type Command = ReturnType<typeof innCommand.parse>;
 type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'destinationId'>
   | Pick<Extract<Command, { type: 'damage-wall' }>, 'type' | 'wallId' | 'damage'>;
 
-const seatLabels = { gm: 'GM', scout: 'Scout player', guide: 'Guide player', display: 'Table display' };
 const roleLabels = { gm: 'GM', player: 'Player', display: 'Table display' };
 const outcomes = {
   applied: 'Action applied.',
@@ -24,14 +23,13 @@ function sessionHref(token: string) {
 }
 
 export function InnSession() {
-  const [token, setToken] = useState(() => window.location.hash.slice(1));
-  const [links, setLinks] = useState<SessionLinks>();
+  const [fragment, setFragment] = useState(() => window.location.hash.slice(1));
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     function followLink() {
-      setToken(window.location.hash.slice(1));
+      setFragment(window.location.hash.slice(1));
     }
     window.addEventListener('hashchange', followLink);
     return () => window.removeEventListener('hashchange', followLink);
@@ -45,10 +43,9 @@ export function InnSession() {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
       });
       if (!response.ok) throw new Error('Session creation failed');
-      const created = innSessionLinks.parse(await response.json());
+      const created = innSessionStart.parse(await response.json());
       window.history.replaceState(null, '', sessionHref(created.gm));
-      setLinks(created);
-      setToken(created.gm);
+      setFragment(created.gm);
     } catch {
       setError('The host could not start an inn session. Try again.');
     } finally {
@@ -56,10 +53,13 @@ export function InnSession() {
     }
   }
 
+  const invite = fragment.startsWith('invite=') ? fragment.slice('invite='.length) : undefined;
+  const token = fragment === 'seat' ? storedGuestToken() : fragment;
   return (
     <>
       <a href="/">Back to Project Atlas</a>
-      {token ? <LiveInn key={token} token={token} links={token === links?.gm ? links : undefined} /> : (
+      {invite !== undefined ? <JoinInn key={invite} invite={invite} onJoin={() => setFragment('seat')} /> :
+        token ? <LiveInn key={token} token={token} /> : (
         <section className="inn" aria-labelledby="inn-lobby">
           <h2 id="inn-lobby">Play the inn</h2>
           <p>Start as GM and share seat links with the Scout, Guide, and table display.</p>
@@ -73,7 +73,7 @@ export function InnSession() {
   );
 }
 
-function LiveInn({ token, links }: { token: string; links?: SessionLinks }) {
+function LiveInn({ token }: { token: string }) {
   const [view, setView] = useState<SessionView>();
   const [connection, setConnection] = useState('Connecting to the host…');
   const [connected, setConnected] = useState(false);
@@ -177,20 +177,7 @@ function LiveInn({ token, links }: { token: string; links?: SessionLinks }) {
   return (
     <>
       <p role="status">{connection}</p>
-      {links && view?.role === 'gm' && (
-        <details className="seat-links">
-          <summary>Seat links</summary>
-          <ul>
-            {Object.entries(links).map(([seat, accessToken]) => (
-              <li key={seat}>
-                <a href={sessionHref(accessToken)} target="_blank" rel="noopener noreferrer">
-                  {seatLabels[seat as keyof SessionLinks]}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      {view?.role === 'gm' && <InnSeats token={token} connected={connected} />}
       <InnMap title="Live inn" projection={view?.scene} floor={floor} setFloor={next => {
         setFloorChoice({ actorFloor, floor: next });
       }} />

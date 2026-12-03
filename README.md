@@ -30,9 +30,10 @@ See [the geometry decision](docs/adr/002-inn-geometry.md) and
 ## Play the inn locally
 
 1. Open the web shell and choose **Play the inn**, then **Start inn session**.
-2. Open **Seat links** and copy the Guide, Scout, and table display links for
-   their browsers. Save the links when creating the session so each seat can
-   return later. Anyone with a link can use that seat.
+2. Open **Manage seats**, issue invitations for the Guide, Scout, and table
+   display, and share the links with their browsers. Each guest selects
+   **Join session** to claim their seat. Keep the GM URL private and save it
+   to manage seats on a later visit.
 3. As GM, apply 30 damage to Stone South. The table display reveals the
    Storehouse Sentry when the wall opens. As Guide, move from the cellar to
    Balcony Landing. Your floor view follows the token.
@@ -40,10 +41,15 @@ See [the geometry decision](docs/adr/002-inn-geometry.md) and
 Each client can switch between 2D and 3D. The display has no play controls.
 The host checks commands against the seat and its latest visible view, then
 persists the scene and command receipt together. Clients refresh filtered
-snapshots about once per second and reopen their seat links after a reload
-or host restart. Restart persistence requires the same file-backed
+snapshots about once per second. Guests can reload the tab and continue using
+the same seat after a host restart. Restart persistence requires the same file-backed
 `ATLAS_DB_PATH` (or the default development database).
 
-This milestone runs on loopback with two fixed player seats and reusable links.
-LAN/WAN access, expiring invites, and seat revocation are future host work.
+Invites expire after 15 minutes and admit one browser tab. Reissuing an invite
+replaces the previous unclaimed link. When a replacement claims an invite for
+an active seat, the old credential loses access. **Revoke** cancels both the
+current guest credential and any pending invite for that seat.
+
+This milestone runs on loopback with two fixed player seats. LAN/WAN access
+remains future host work.
 

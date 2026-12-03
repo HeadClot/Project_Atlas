@@ -3,8 +3,10 @@ import type { Scene } from '../../domain/src/scene.ts';
 
 export const innSeats = ['gm', 'scout', 'guide', 'display'] as const;
 export type InnSeat = typeof innSeats[number];
+type GuestSeat = Exclude<InnSeat, 'gm'>;
 type SeatRow = { sessionId: string; seat: InnSeat; scene: string };
 type Receipt = { payloadHash: string; result: string };
+type InviteRow = { sessionId: string; seat: GuestSeat; expiresAt: number; redeemed: number; tokenHash: string; active: number };
 
 export function openInnSessions(database: DatabaseSync) {
   database.exec(`
@@ -16,6 +18,7 @@ export function openInnSessions(database: DatabaseSync) {
       token_hash TEXT PRIMARY KEY,
       session_id TEXT NOT NULL REFERENCES inn_session(id),
       seat TEXT NOT NULL CHECK (seat IN ('gm', 'scout', 'guide', 'display')),
+      active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
       UNIQUE (session_id, seat)
     ) STRICT;
     CREATE TABLE IF NOT EXISTS inn_command_receipt (
@@ -27,20 +30,16 @@ export function openInnSessions(database: DatabaseSync) {
       FOREIGN KEY (session_id, seat) REFERENCES inn_seat(session_id, seat),
       PRIMARY KEY (session_id, seat, command_id)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS inn_invite (
+      session_id TEXT NOT NULL,
+      seat TEXT NOT NULL CHECK (seat IN ('scout', 'guide', 'display')),
+      invite_hash TEXT NOT NULL UNIQUE,
+      expires_at INTEGER NOT NULL,
+      redeemed INTEGER NOT NULL DEFAULT 0 CHECK (redeemed IN (0, 1)),
+      FOREIGN KEY (session_id, seat) REFERENCES inn_seat(session_id, seat),
+      PRIMARY KEY (session_id, seat)
+    ) STRICT;
   `);
-
-  const insertSession = database.prepare('INSERT INTO inn_session VALUES (?, ?)');
-  const insertSeat = database.prepare('INSERT INTO inn_seat VALUES (?, ?, ?)');
-  const readSession = database.prepare(`
-    SELECT id AS sessionId, seat, scene FROM inn_seat
-    JOIN inn_session ON session_id = id WHERE token_hash = ?
-  `);
-  const readReceipt = database.prepare(`
-    SELECT payload_hash AS payloadHash, result FROM inn_command_receipt
-    WHERE session_id = ? AND seat = ? AND command_id = ?
-  `);
-  const insertReceipt = database.prepare('INSERT INTO inn_command_receipt VALUES (?, ?, ?, ?, ?)');
-  const updateScene = database.prepare('UPDATE inn_session SET scene = ? WHERE id = ?');
 
   function transaction<T>(work: () => T): T {
     database.exec('BEGIN IMMEDIATE');
@@ -54,16 +53,99 @@ export function openInnSessions(database: DatabaseSync) {
     }
   }
 
+  transaction(() => {
+    const columns = database.prepare('PRAGMA table_info(inn_seat)').all();
+    if (!columns.some(column => column.name === 'active')) {
+      database.exec('ALTER TABLE inn_seat ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))');
+    }
+  });
+
+  const insertSession = database.prepare('INSERT INTO inn_session VALUES (?, ?)');
+  const insertSeat = database.prepare('INSERT INTO inn_seat (token_hash, session_id, seat, active) VALUES (?, ?, ?, ?)');
+  const readSession = database.prepare(`
+    SELECT id AS sessionId, seat, scene FROM inn_seat
+    JOIN inn_session ON session_id = id WHERE token_hash = ? AND active = 1
+  `);
+  const readGmSession = database.prepare(`
+    SELECT session_id AS sessionId FROM inn_seat WHERE token_hash = ? AND seat = 'gm' AND active = 1
+  `);
+  const readGuests = database.prepare(`
+    SELECT s.seat, s.active, i.expires_at AS inviteExpiresAt FROM inn_seat s
+    LEFT JOIN inn_invite i ON s.session_id = i.session_id AND s.seat = i.seat
+      AND i.redeemed = 0 AND i.expires_at > ?
+    WHERE s.session_id = ? AND s.seat != 'gm'
+  `);
+  const writeInvite = database.prepare(`
+    INSERT INTO inn_invite (session_id, seat, invite_hash, expires_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT (session_id, seat) DO UPDATE SET
+      invite_hash = excluded.invite_hash, expires_at = excluded.expires_at, redeemed = 0
+  `);
+  const readInvite = database.prepare(`
+    SELECT i.session_id AS sessionId, i.seat, i.expires_at AS expiresAt, i.redeemed, s.token_hash AS tokenHash, s.active
+    FROM inn_invite i JOIN inn_seat s ON s.session_id = i.session_id AND s.seat = i.seat
+    WHERE i.invite_hash = ?
+  `);
+  const tokenExists = database.prepare('SELECT 1 FROM inn_seat WHERE token_hash = ?');
+  const activateSeat = database.prepare('UPDATE inn_seat SET token_hash = ?, active = 1 WHERE session_id = ? AND seat = ?');
+  const deactivateSeat = database.prepare('UPDATE inn_seat SET active = 0 WHERE session_id = ? AND seat = ?');
+  const markRedeemed = database.prepare('UPDATE inn_invite SET redeemed = 1 WHERE invite_hash = ?');
+  const deleteInvite = database.prepare('DELETE FROM inn_invite WHERE session_id = ? AND seat = ?');
+  const readReceipt = database.prepare(`
+    SELECT payload_hash AS payloadHash, result FROM inn_command_receipt
+    WHERE session_id = ? AND seat = ? AND command_id = ?
+  `);
+  const insertReceipt = database.prepare('INSERT INTO inn_command_receipt VALUES (?, ?, ?, ?, ?)');
+  const updateScene = database.prepare('UPDATE inn_session SET scene = ? WHERE id = ?');
+
   function view(tokenHash: string) {
     const row = readSession.get(tokenHash) as SeatRow | undefined;
     return row && { sessionId: row.sessionId, seat: row.seat, scene: JSON.parse(row.scene) as Scene };
   }
 
+  function gmSessionId(tokenHash: string) {
+    return (readGmSession.get(tokenHash) as { sessionId: string } | undefined)?.sessionId;
+  }
+
   return {
-    create(sessionId: string, scene: Scene, tokenHashes: Record<InnSeat, string>) {
+    create(sessionId: string, scene: Scene, gmTokenHash: string) {
       transaction(() => {
         insertSession.run(sessionId, JSON.stringify(scene));
-        for (const seat of innSeats) insertSeat.run(tokenHashes[seat], sessionId, seat);
+        for (const seat of innSeats) {
+          insertSeat.run(seat === 'gm' ? gmTokenHash : `${sessionId}:${seat}`, sessionId, seat, seat === 'gm' ? 1 : 0);
+        }
+      });
+    },
+    guestStatuses(gmTokenHash: string, now: number) {
+      const sessionId = gmSessionId(gmTokenHash);
+      if (!sessionId) return undefined;
+      const guests = readGuests.all(now, sessionId) as { seat: GuestSeat; active: number; inviteExpiresAt: number | null }[];
+      return Object.fromEntries(guests.map(({ seat, active, inviteExpiresAt }) =>
+        [seat, { active: active === 1, inviteExpiresAt }]));
+    },
+    issueInvite(gmTokenHash: string, seat: GuestSeat, inviteHash: string, expiresAt: number) {
+      const sessionId = gmSessionId(gmTokenHash);
+      if (!sessionId) return false;
+      writeInvite.run(sessionId, seat, inviteHash, expiresAt);
+      return true;
+    },
+    redeemInvite(inviteHash: string, accessTokenHash: string, now: number) {
+      return transaction(() => {
+        const invite = readInvite.get(inviteHash) as InviteRow | undefined;
+        if (!invite) return false;
+        if (invite.redeemed) return invite.active === 1 && invite.tokenHash === accessTokenHash;
+        if (invite.expiresAt <= now || tokenExists.get(accessTokenHash)) return false;
+        activateSeat.run(accessTokenHash, invite.sessionId, invite.seat);
+        markRedeemed.run(inviteHash);
+        return true;
+      });
+    },
+    revokeSeat(gmTokenHash: string, seat: GuestSeat) {
+      return transaction(() => {
+        const sessionId = gmSessionId(gmTokenHash);
+        if (!sessionId) return false;
+        deactivateSeat.run(sessionId, seat);
+        deleteInvite.run(sessionId, seat);
+        return true;
       });
     },
     view,
