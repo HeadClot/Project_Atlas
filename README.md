@@ -84,6 +84,14 @@ current guest credential and any pending invite for that seat.
 
 The inn has two fixed player seats and one table display.
 
+### Roll dice
+
+The live table's **Dice log** accepts rolls such as `d20` and `2d6+3`. Pick
+who can see each roll. **Everyone** includes the display, **GM and me** shares
+with the GM and the roller, and **Only me** keeps the result in the roller's
+view. The host rolls once per command and saves the raw faces, modifier, and
+total. Each seat sees up to its 25 most recent visible rolls.
+
 ## Back up and restore the inn
 
 Run these commands on the host PC. Set `ATLAS_DB_PATH` to the same file used

@@ -1,5 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
+import type { RollAudience } from '../../domain/src/roll.ts';
 import type { Scene } from '../../domain/src/scene.ts';
+import type { RollBreakdown } from '../../rules-sdk/src/dice.ts';
 
 export const innSeats = ['gm', 'scout', 'guide', 'display'] as const;
 export type InnSeat = typeof innSeats[number];
@@ -7,6 +9,13 @@ type GuestSeat = Exclude<InnSeat, 'gm'>;
 type SeatRow = { sessionId: string; seat: InnSeat; scene: string };
 type Receipt = { payloadHash: string; result: string };
 type InviteRow = { sessionId: string; seat: GuestSeat; expiresAt: number; redeemed: number; tokenHash: string; active: number };
+type RollEvent = {
+  id: string;
+  audience: RollAudience;
+  rolledAt: number;
+  breakdown: RollBreakdown;
+};
+type RollRow = Omit<RollEvent, 'breakdown'> & { seat: Exclude<InnSeat, 'display'>; breakdown: string };
 
 export function openInnSessions(database: DatabaseSync) {
   database.exec(`
@@ -39,6 +48,20 @@ export function openInnSessions(database: DatabaseSync) {
       FOREIGN KEY (session_id, seat) REFERENCES inn_seat(session_id, seat),
       PRIMARY KEY (session_id, seat)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS inn_roll (
+      sequence INTEGER PRIMARY KEY,
+      id TEXT NOT NULL UNIQUE,
+      session_id TEXT NOT NULL,
+      seat TEXT NOT NULL CHECK (seat IN ('gm', 'scout', 'guide')),
+      command_id TEXT NOT NULL,
+      roller_token_hash TEXT NOT NULL,
+      audience TEXT NOT NULL CHECK (audience IN ('table', 'gm', 'self')),
+      rolled_at INTEGER NOT NULL,
+      breakdown TEXT NOT NULL,
+      FOREIGN KEY (session_id, seat, command_id) REFERENCES inn_command_receipt(session_id, seat, command_id),
+      UNIQUE (session_id, seat, command_id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS inn_roll_session_sequence ON inn_roll(session_id, sequence DESC);
   `);
 
   function transaction<T>(work: () => T): T {
@@ -102,6 +125,16 @@ export function openInnSessions(database: DatabaseSync) {
   `);
   const insertReceipt = database.prepare('INSERT INTO inn_command_receipt VALUES (?, ?, ?, ?, ?)');
   const updateScene = database.prepare('UPDATE inn_session SET scene = ? WHERE id = ?');
+  const insertRoll = database.prepare(`
+    INSERT INTO inn_roll (id, session_id, seat, command_id, roller_token_hash, audience, rolled_at, breakdown)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const visibleRolls = database.prepare(`
+    SELECT id, seat, audience, rolled_at AS rolledAt, breakdown
+    FROM inn_roll
+    WHERE session_id = ? AND (audience = 'table' OR roller_token_hash = ? OR (? = 'gm' AND audience = 'gm'))
+    ORDER BY sequence DESC LIMIT 25
+  `);
 
   function view(tokenHash: string) {
     const row = readSession.get(tokenHash) as SeatRow | undefined;
@@ -155,11 +188,16 @@ export function openInnSessions(database: DatabaseSync) {
       });
     },
     view,
+    rolls(sessionId: string, seat: InnSeat, tokenHash: string) {
+      return (visibleRolls.all(sessionId, tokenHash, seat) as RollRow[]).map(({ breakdown, ...roll }) => ({
+        ...roll, ...JSON.parse(breakdown) as RollBreakdown,
+      }));
+    },
     commandStatus(tokenHash: string, commandId: string) {
       return readCommandStatus.get(commandId, tokenHash) as { result: string | null } | undefined;
     },
     command(tokenHash: string, commandId: string, payloadHash: string,
-      resolve: (seat: InnSeat, scene: Scene) => { result: string; scene?: Scene }) {
+      resolve: (seat: InnSeat, scene: Scene) => { result: string; scene?: Scene; roll?: RollEvent }) {
       return transaction(() => {
         const session = view(tokenHash);
         if (!session) return undefined;
@@ -171,6 +209,10 @@ export function openInnSessions(database: DatabaseSync) {
         const resolved = resolve(seat, scene);
         if (resolved.scene) updateScene.run(JSON.stringify(resolved.scene), sessionId);
         insertReceipt.run(sessionId, seat, commandId, payloadHash, resolved.result);
+        if (resolved.roll) {
+          const { id, audience, rolledAt, breakdown } = resolved.roll;
+          insertRoll.run(id, sessionId, seat, commandId, tokenHash, audience, rolledAt, JSON.stringify(breakdown));
+        }
         return resolved.result;
       });
     },

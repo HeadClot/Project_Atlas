@@ -29,6 +29,12 @@ test('the backup captures committed WAL data, guest seats and receipts while the
       if (!result.ok) throw new Error('Expected fixture wall to break');
       return { result: 'applied', scene: result.scene };
     })).toBe('applied');
+    const roll = {
+      id: 'roll', audience: 'self' as const, rolledAt: 1200,
+      breakdown: { notation: '1d6', faces: [4], total: 4, modifier: 0 },
+    };
+    expect(sessions.command('scout-hash', 'roll-command', 'roll-hash', () => ({ result: 'applied', roll })))
+      .toBe('applied');
     expect(statSync(`${livePath}-wal`).size).toBeGreaterThan(32);
 
     const snapshot = await createAtlasBackup(livePath, directory);
@@ -48,6 +54,10 @@ test('the backup captures committed WAL data, guest seats and receipts while the
       .toEqual(['scout', 'sentry']);
     expect(restoredSessions.redeemInvite('guide-invite-hash', 'guide-hash', 1500)).toBe(true);
     expect(restoredSessions.commandStatus('gm-hash', 'wall-command')).toEqual({ result: 'applied' });
+    expect(restoredSessions.rolls('inn', 'scout', 'scout-hash')).toEqual([{
+      id: roll.id, audience: 'self', seat: 'scout', rolledAt: roll.rolledAt, ...roll.breakdown,
+    }]);
+    expect(restoredSessions.rolls('inn', 'gm', 'gm-hash')).toEqual([]);
     expect(restoredSessions.command('gm-hash', 'wall-command', 'wall-hash', () => {
       throw new Error('A restored receipt should prevent command replay');
     })).toBe('applied');
@@ -63,8 +73,14 @@ test('restore rejects corrupt or incompatible snapshots and preserves an existin
     {
       using live = openDatabase(livePath);
       openInnSessions(live);
+      live.exec('DROP TABLE inn_roll');
     }
     const snapshot = await createAtlasBackup(livePath, directory);
+    const older = await restoreAtlasBackup(snapshot.directory, join(directory, 'restored-before-dice'));
+    {
+      using restored = openDatabase(older.databasePath);
+      expect(openInnSessions(restored).rolls('unknown', 'gm', 'gm-hash')).toEqual([]);
+    }
     const occupied = join(directory, 'occupied');
     mkdirSync(occupied);
     writeFileSync(join(occupied, 'atlas.sqlite'), 'original');

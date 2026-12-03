@@ -41,9 +41,25 @@ test('GM, Guide and display share a live inn and retain it on reload', async ({ 
     await expect(display.getByText('Guide', { exact: true })).toBeVisible();
     await expect(display.getByText('Concealed Loft Keeper')).toHaveCount(0);
 
+    const guideDice = guide.getByRole('region', { name: 'Dice log' });
+    const displayDice = display.getByRole('region', { name: 'Dice log' });
+    const gmDice = page.getByRole('region', { name: 'Dice log' });
+    await guideDice.getByLabel('Dice expression').fill('2d6+3');
+    await guideDice.getByRole('button', { name: 'Roll dice' }).click();
+    await expect(guideDice).toContainText('Guide rolled 2d6+3');
+    await expect(displayDice).toContainText('Guide rolled 2d6+3');
+    await expect(displayDice.getByRole('button', { name: 'Roll dice' })).toHaveCount(0);
+
+    await guideDice.getByLabel('Dice expression').fill('1d4');
+    await guideDice.getByLabel('Share with').selectOption('gm');
+    await guideDice.getByRole('button', { name: 'Roll dice' }).click();
+    await expect(gmDice).toContainText('Guide rolled 1d4');
+    await expect(displayDice).not.toContainText('Guide rolled 1d4');
+
     await guide.reload();
     await expect(guideMap.getByLabel('Floor')).toHaveValue('upper');
     await expect(guideMap.getByText('Guide', { exact: true })).toBeVisible();
+    await expect(guideDice).toContainText('Guide rolled 1d4');
 
     await page.reload();
     await page.getByText('Manage seats', { exact: true }).click();

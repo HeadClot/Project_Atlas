@@ -2,12 +2,14 @@ import { innCommand, innCommandResponse, innCommandStatusResponse, innSessionSta
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { floorLabels, InnMap } from './inn-demo.tsx';
+import { InnDice } from './inn-dice.tsx';
 import { InnSeats, JoinInn, storedGuestToken } from './inn-seats.tsx';
 
 type SessionView = ReturnType<typeof innSessionView.parse>;
 type Command = ReturnType<typeof innCommand.parse>;
 type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'destinationId'>
-  | Pick<Extract<Command, { type: 'damage-wall' }>, 'type' | 'wallId' | 'damage'>;
+  | Pick<Extract<Command, { type: 'damage-wall' }>, 'type' | 'wallId' | 'damage'>
+  | Pick<Extract<Command, { type: 'roll-dice' }>, 'type' | 'notation' | 'audience'>;
 
 const roleLabels = { gm: 'GM', player: 'Player', display: 'Table display' };
 const outcomes = {
@@ -140,7 +142,11 @@ function LiveInn({ token }: { token: string }) {
         if (!response.ok) throw new Error('Session request failed');
         const latest = innSessionView.parse(await response.json());
         if (controller.signal.aborted) return;
-        setView(current => current?.viewVersion === latest.viewVersion ? current : latest);
+        setView(current => {
+          if (current?.viewVersion !== latest.viewVersion) return latest;
+          if (current.rolls[0]?.id === latest.rolls[0]?.id) return current;
+          return { ...current, rolls: latest.rolls };
+        });
         setConnected(true);
         setConnection(`Connected as ${roleLabels[latest.role]}.`);
       } catch {
@@ -294,6 +300,8 @@ function LiveInn({ token }: { token: string }) {
           Check action outcome
         </button>
       )}
+      {view && <InnDice rolls={view.rolls} disabled={!canAct} onRoll={view.role === 'display' ? undefined :
+        (notation, audience) => submit({ type: 'roll-dice', notation, audience })} />}
     </>
   );
 }

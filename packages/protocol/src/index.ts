@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { rollAudiences } from '../../domain/src/roll.ts';
+import { maxDiceCount, maxDiceModifier, maxDiceNotationLength, maxDieSides } from '../../rules-sdk/src/dice.ts';
 
 export const healthResponse = z.object({
   status: z.literal('ok'),
@@ -47,16 +49,33 @@ const viewVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export const innCommandId = z.uuid();
 const commandFields = { commandId: innCommandId, viewVersion };
 const commandTarget = z.string().min(1).max(128);
+export const innRollAudience = z.enum(rollAudiences);
 export const innCommand = z.discriminatedUnion('type', [
   z.strictObject({ ...commandFields, type: z.literal('move'), actorId: commandTarget, destinationId: commandTarget }),
   z.strictObject({ ...commandFields, type: z.literal('damage-wall'), wallId: commandTarget, damage: z.int().min(1) }),
+  z.strictObject({
+    ...commandFields, type: z.literal('roll-dice'),
+    notation: z.string().min(1).max(maxDiceNotationLength), audience: innRollAudience,
+  }),
 ]);
+
+const innRoll = z.object({
+  id: z.uuid(),
+  roller: z.enum(['GM', 'Scout', 'Guide']),
+  audience: innRollAudience,
+  notation: z.string().min(1).max(maxDiceNotationLength),
+  faces: z.array(z.int().min(1).max(maxDieSides)).min(1).max(maxDiceCount),
+  modifier: z.int().min(-maxDiceModifier).max(maxDiceModifier),
+  total: z.int().min(1 - maxDiceModifier).max(maxDiceCount * maxDieSides + maxDiceModifier),
+  rolledAt: z.int().nonnegative(),
+});
 
 export const innSessionView = z.object({
   role: innSessionRole,
   viewVersion,
   movableTokenIds: z.array(id),
   scene: innSnapshot,
+  rolls: z.array(innRoll),
 });
 
 const innCommandResult = z.enum(['applied', 'stale', 'unavailable', 'conflict']);

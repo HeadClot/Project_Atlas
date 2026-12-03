@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import {
   innCommand, innCommandId, innCommandResponse, innCommandStatusResponse,
@@ -7,6 +7,7 @@ import {
 } from '@atlas/protocol';
 import type { FastifyInstance, RawServerBase } from 'fastify';
 import type { Audience, Scene } from '../../../packages/domain/src/scene.ts';
+import { parseDice, rollDice } from '../../../packages/rules-sdk/src/dice.ts';
 import { projectScene } from '../../../packages/simulation/src/project.ts';
 import { resolveScene } from '../../../packages/simulation/src/resolve.ts';
 import { openInnSessions } from '../../../packages/storage/src/inn-sessions.ts';
@@ -20,12 +21,13 @@ const audiences: Record<InnSeat, Audience> = {
   display: { role: 'display' },
 };
 const inviteLifetimeMs = 15 * 60 * 1000;
+const rollerLabels = { gm: 'GM', scout: 'Scout', guide: 'Guide' } as const;
 
 function hash(value: string) {
   return createHash('sha256').update(value).digest('hex');
 }
 
-function sessionView(scene: Scene, seat: InnSeat, key: string) {
+function sceneView(scene: Scene, seat: InnSeat, key: string) {
   const audience = audiences[seat];
   const projection = projectScene(scene, audience);
   const movableTokenIds = projection.tokens.filter(token => {
@@ -35,10 +37,10 @@ function sessionView(scene: Scene, seat: InnSeat, key: string) {
   }).map(token => token.id);
   const view = { role: audience.role, movableTokenIds, scene: projection };
   const versioned = audience.role === 'gm' ? { ...view, revision: scene.revision } : view;
-  return innSessionView.parse({
+  return {
     ...view,
     viewVersion: createHmac('sha256', key).update(JSON.stringify(versioned)).digest('hex'),
-  });
+  };
 }
 
 function readToken(authorization: string | undefined) {
@@ -112,9 +114,13 @@ export function registerInnSessions<Server extends RawServerBase>(
 
     routes.get('/api/inn-session', async (request, reply) => {
       const token = readToken(request.headers.authorization);
-      const session = token && sessions.view(hash(token));
+      if (!token) return reply.code(401).send({ message: 'Session link unavailable' });
+      const tokenHash = hash(token);
+      const session = sessions.view(tokenHash);
       if (!session) return reply.code(401).send({ message: 'Session link unavailable' });
-      return sessionView(session.scene, session.seat, token);
+      const rolls = sessions.rolls(session.sessionId, session.seat, tokenHash).map(({ seat, ...roll }) =>
+        ({ ...roll, roller: rollerLabels[seat] }));
+      return innSessionView.parse({ ...sceneView(session.scene, session.seat, token), rolls });
     });
 
     routes.get<{ Params: { commandId: string } }>('/api/inn-session/commands/:commandId', async (request, reply) => {
@@ -136,7 +142,18 @@ export function registerInnSessions<Server extends RawServerBase>(
 
       const { commandId, viewVersion, ...intent } = command.data;
       const result = sessions.command(hash(token), commandId, hash(JSON.stringify(command.data)), (seat, scene) => {
-        const view = sessionView(scene, seat, token);
+        if (intent.type === 'roll-dice') {
+          const expression = parseDice(intent.notation);
+          if (!expression) return { result: 'unavailable' };
+          return {
+            result: 'applied',
+            roll: {
+              id: randomUUID(), audience: intent.audience, rolledAt: now(),
+              breakdown: rollDice(expression, sides => randomInt(1, sides + 1)),
+            },
+          };
+        }
+        const view = sceneView(scene, seat, token);
         if (view.viewVersion !== viewVersion) return { result: 'stale' };
         if (intent.type === 'move' && (!view.movableTokenIds.includes(intent.actorId) ||
             !view.scene.cells.some(cell => cell.id === intent.destinationId))) {

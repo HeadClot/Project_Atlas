@@ -67,8 +67,13 @@ function inspectDatabase(path: string) {
   }
   using expected = new DatabaseSync(':memory:');
   openInnSessions(expected);
-  if (!isDeepStrictEqual(schema(database), schema(expected))) {
-    throw new Error('Unsupported Atlas database schema. Open the source in this version of Atlas before backing it up');
+  const sourceSchema = schema(database);
+  if (!isDeepStrictEqual(sourceSchema, schema(expected))) {
+    // Version 1 backups from before dice had the same schema without the roll table.
+    expected.exec('DROP TABLE inn_roll');
+    if (!isDeepStrictEqual(sourceSchema, schema(expected))) {
+      throw new Error('Unsupported Atlas database schema. Open the source in this version of Atlas before backing it up');
+    }
   }
   if (database.prepare('PRAGMA foreign_key_check').get()) {
     throw new Error('Atlas backup contains inconsistent session references');

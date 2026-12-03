@@ -172,6 +172,49 @@ test('seat invites expire, accept one claimant, and support replacement and revo
   }
 });
 
+test('dice are rolled once and their full results reach only the selected audience', async () => {
+  const app = openHost(':memory:');
+  try {
+    const started = await app.inject({ method: 'POST', url: '/api/inn-sessions', payload: {} });
+    const { gm } = innSessionStart.parse(started.json());
+    const scout = await joinSeat(app, gm, 'scout');
+    const guide = await joinSeat(app, gm, 'guide');
+    const display = await joinSeat(app, gm, 'display');
+    const read = async (token: string) => innSessionView.parse((await app.inject({
+      url: '/api/inn-session', headers: authorization(token),
+    })).json());
+    const send = async (token: string, payload: object) => innCommandResponse.parse((await app.inject({
+      method: 'POST', url: '/api/inn-session/commands', headers: authorization(token), payload,
+    })).json()).result;
+    const ids = await Promise.all([gm, scout, guide, display].map(async token => (await read(token)).viewVersion));
+    const roll = {
+      type: 'roll-dice', commandId: randomUUID(), notation: '2d6+3', viewVersion: ids[1], audience: 'table',
+    };
+    expect(await Promise.all([send(scout, roll), send(scout, roll)])).toEqual(['applied', 'applied']);
+    const [publicRoll] = (await read(display)).rolls;
+    expect(publicRoll).toMatchObject({ notation: '2d6+3', roller: 'Scout', audience: 'table', modifier: 3 });
+    expect(publicRoll!.faces).toHaveLength(2);
+    expect(publicRoll!.faces.every(face => face >= 1 && face <= 6)).toBe(true);
+    expect(publicRoll!.total).toBe(publicRoll!.faces.reduce((sum, face) => sum + face, 3));
+    expect(await send(scout, { ...roll, notation: '1d20' })).toBe('conflict');
+    expect(await send(scout, { ...roll, commandId: randomUUID(), notation: '101d6' })).toBe('unavailable');
+    expect(await send(display, { ...roll, commandId: randomUUID(), viewVersion: ids[3] })).toBe('unavailable');
+    expect(await send(scout, { ...roll, commandId: randomUUID(), notation: '1d4', audience: 'gm' })).toBe('applied');
+    expect(await send(scout, { ...roll, commandId: randomUUID(), notation: '1d8', audience: 'self' })).toBe('applied');
+
+    const [gmView, scoutView, guideView, displayView] = await Promise.all([gm, scout, guide, display].map(read));
+    expect([gmView!.viewVersion, scoutView!.viewVersion, guideView!.viewVersion, displayView!.viewVersion]).toEqual(ids);
+    expect(scoutView!.rolls.map(roll => roll.notation)).toEqual(['1d8', '1d4', '2d6+3']);
+    expect(gmView!.rolls.map(roll => roll.notation)).toEqual(['1d4', '2d6+3']);
+    expect(guideView!.rolls).toEqual([publicRoll]);
+    expect(displayView!.rolls).toEqual([publicRoll]);
+    const replacement = await joinSeat(app, gm, 'scout');
+    expect((await read(replacement)).rolls).toEqual([publicRoll]);
+  } finally {
+    await app.close();
+  }
+});
+
 test('pre-invite databases keep their live seat credentials after the additive migration', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'atlas-seat-migration-'));
   const path = join(directory, 'atlas.sqlite');
