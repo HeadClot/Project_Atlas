@@ -33,6 +33,13 @@ Run `corepack pnpm build` once, then `corepack pnpm start` to serve the web
 client and API from one process. Open `http://127.0.0.1:3001/`. Starting the
 built host needs no internet after dependencies and the build are in place.
 
+On Windows, double-click [Start-Atlas-Server.bat](Start-Atlas-Server.bat).
+It installs dependencies and builds the web client if needed. Once the server
+prints its address, double-click [Open-Atlas-Browser.bat](Open-Atlas-Browser.bat)
+to open Atlas in your default browser. Keep the server window open while you play.
+If you set host options in a terminal, run both launchers from that same environment.
+After updating the source, run `corepack pnpm build` to refresh an existing build.
+
 For a trusted local network, set `ATLAS_LAN_ADDRESS` to the private IPv4
 address assigned to the host PC. Set `ATLAS_TLS_CERT` and `ATLAS_TLS_KEY` to
 the PEM certificate chain and private key. Use a certificate trusted by the
