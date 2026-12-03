@@ -1,5 +1,7 @@
 import type { Audience, Scene } from '../../domain/src/scene.ts';
 import { currentHp } from '../../domain/src/combat.ts';
+import { gridMovementFeet } from '../../rules-5e/src/movement.ts';
+import { movementLeft } from './encounter.ts';
 import { passageBlocked } from './spatial.ts';
 
 type Command =
@@ -7,10 +9,12 @@ type Command =
   | { type: 'damage-wall'; wallId: string; damage: number; expectedRevision: number };
 
 type Resolution =
-  | { ok: true; scene: Scene; route?: readonly string[] }
+  | { ok: true; scene: Scene; route?: readonly string[]; cost?: number }
   | { ok: false; reason: 'stale' | 'unavailable' };
 
-export function resolveScene(scene: Scene, audience: Audience, command: Command): Resolution {
+export function resolveScene(
+  scene: Scene, audience: Audience, command: Command, visibleCells?: ReadonlySet<string>,
+): Resolution {
   if (command.expectedRevision !== scene.revision) return { ok: false, reason: 'stale' };
   const unavailable = { ok: false, reason: 'unavailable' } as const;
   const revision = scene.revision + 1;
@@ -31,44 +35,67 @@ export function resolveScene(scene: Scene, audience: Audience, command: Command)
     };
   }
 
-  const actor = scene.tokens.find(token => token.id === command.actorId);
-  if (!actor || audience.role === 'display') return unavailable;
-  if (audience.role === 'player' && (actor.gmOnly || actor.ownerId !== audience.userId)) return unavailable;
-  if (audience.role === 'player' && currentHp(scene, actor.id) === 0) return unavailable;
-  if (audience.role === 'player' && scene.encounter &&
-      scene.encounter.order[scene.encounter.activeIndex]?.actorId !== actor.id) return unavailable;
-  const allowedCells = new Set(scene.cells.filter(cell => audience.role === 'gm' || !cell.gmOnly).map(cell => cell.id));
+  const move = planMove(scene, audience, command, visibleCells);
+  if (!move || (move.remaining !== null && move.cost > move.remaining)) return unavailable;
+  const encounter = scene.encounter && move.remaining !== null && move.cost > 0
+    ? { ...scene.encounter, movementSpent: (scene.encounter.movementSpent ?? 0) + move.cost }
+    : scene.encounter;
+  return {
+    ok: true, route: move.route, cost: move.cost,
+    scene: {
+      ...scene, revision, encounter,
+      mapHistory: move.cost === 0 ? scene.mapHistory : undefined,
+      tokens: scene.tokens.map(token => token.id === command.actorId ? { ...token, cellId: command.destinationId } : token),
+    },
+  };
+}
+
+export function planMove(
+  scene: Scene, audience: Audience, move: { actorId: string; destinationId: string }, visibleCells?: ReadonlySet<string>,
+) {
+  const actor = scene.tokens.find(token => token.id === move.actorId);
+  if (!actor || audience.role === 'display') return undefined;
+  const remaining = movementLeft(scene, actor.id);
+  if (audience.role === 'player' && (actor.gmOnly || actor.ownerId !== audience.userId ||
+      currentHp(scene, actor.id) === 0 || (scene.encounter && remaining === null))) return undefined;
+  const allowedCells = new Map(scene.cells.filter(cell =>
+    (audience.role === 'gm' || !cell.gmOnly) && (!visibleCells || visibleCells.has(cell.id)),
+  ).map(cell => [cell.id, cell]));
+  if (!allowedCells.has(actor.cellId) || !allowedCells.has(move.destinationId)) return undefined;
   const occupied = new Set(scene.tokens.filter(token => token !== actor).map(token => token.cellId));
   const blocking = new Set(scene.walls.filter(wall => wall.hp > 0).map(wall => wall.id));
-  const queue = [actor.cellId];
+  const neighbors = new Map<string, { cell: string; cost: number }[]>();
+  for (const passage of scene.passages) {
+    const from = allowedCells.get(passage.from);
+    const to = allowedCells.get(passage.to);
+    if (!from || !to || occupied.has(from.id) || occupied.has(to.id) || passageBlocked(passage, blocking)) continue;
+    const cost = gridMovementFeet(from.position, to.position, scene.gridSize ?? 1500);
+    const fromEdges = neighbors.get(from.id) ?? [];
+    const toEdges = neighbors.get(to.id) ?? [];
+    fromEdges.push({ cell: to.id, cost });
+    toEdges.push({ cell: from.id, cost });
+    neighbors.set(from.id, fromEdges);
+    neighbors.set(to.id, toEdges);
+  }
+  const queue = [{ cell: actor.cellId, cost: 0 }];
+  const costs = new Map([[actor.cellId, 0]]);
   const previous = new Map<string, string | undefined>([[actor.cellId, undefined]]);
-  for (const cell of queue) {
-    if (cell === command.destinationId) {
-      const route = [];
+  while (queue.length) {
+    queue.sort((a, b) => b.cost - a.cost || (a.cell < b.cell ? 1 : a.cell > b.cell ? -1 : 0));
+    const { cell, cost } = queue.pop()!;
+    if (cost !== costs.get(cell)) continue;
+    if (cell === move.destinationId) {
+      const route: string[] = [];
       for (let step: string | undefined = cell; step !== undefined; step = previous.get(step)) route.push(step);
-      return {
-        ok: true,
-        route: route.reverse(),
-        scene: {
-          ...scene,
-          revision,
-          mapHistory: cell === actor.cellId ? scene.mapHistory : undefined,
-          tokens: scene.tokens.map(token => token === actor ? { ...token, cellId: cell } : token),
-        },
-      };
+      return { route: route.reverse(), cost, remaining };
     }
-
-    const neighbors = scene.passages.flatMap(passage => {
-      if (passageBlocked(passage, blocking)) return [];
-      if (passage.from === cell) return [passage.to];
-      if (passage.to === cell) return [passage.from];
-      return [];
-    });
-    for (const next of neighbors.sort()) {
-      if (previous.has(next) || !allowedCells.has(next) || occupied.has(next)) continue;
-      previous.set(next, cell);
-      queue.push(next);
+    for (const next of neighbors.get(cell) ?? []) {
+      const total = cost + next.cost;
+      if (total >= (costs.get(next.cell) ?? Infinity)) continue;
+      costs.set(next.cell, total);
+      previous.set(next.cell, cell);
+      queue.push({ cell: next.cell, cost: total });
     }
   }
-  return unavailable;
+  return undefined;
 }

@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID } from 'node
 import type { DatabaseSync } from 'node:sqlite';
 import {
   importedSessionRequest, innCommand, innCommandId, innCommandResponse, innCommandStatusResponse,
-  innGuestAccess, innGuestSeat, innInvite, innInviteRedemption, innMapEditPreview,
+  innGuestAccess, innGuestSeat, innInvite, innInviteRedemption, innMapEditPreview, innMovePreview, innMovePreviewRequest,
   innSeatStatuses, innSessionStart, innSessionToken, innSessionView, innSnapshot, uvttMapRequest, uvttPreviewResponse,
 } from '@atlas/protocol';
 import type { FastifyInstance, RawServerBase } from 'fastify';
@@ -20,7 +20,7 @@ import { projectCombat, resolveStrike } from '../../../packages/simulation/src/c
 import { npcTools, resolveNpc } from '../../../packages/simulation/src/npc.ts';
 import { projectScene } from '../../../packages/simulation/src/project.ts';
 import { changeFog, showRevealedTerrain } from '../../../packages/simulation/src/fog.ts';
-import { resolveScene } from '../../../packages/simulation/src/resolve.ts';
+import { planMove, resolveScene } from '../../../packages/simulation/src/resolve.ts';
 import { openInnSessions } from '../../../packages/storage/src/inn-sessions.ts';
 import type { InnSeat } from '../../../packages/storage/src/inn-sessions.ts';
 import { createInn } from '../../../packages/test-fixtures/src/inn.ts';
@@ -38,6 +38,10 @@ const wallId = () => `authored-${randomUUID()}`;
 
 function hash(value: string) {
   return createHash('sha256').update(value).digest('hex');
+}
+
+function routeProof(token: string, version: string, actorId: string, route: readonly string[], cost: number) {
+  return createHmac('sha256', token).update(JSON.stringify(['atlas-move', version, actorId, route, cost])).digest('hex');
 }
 
 function rememberTerrain(scene: Scene, seat: Exclude<InnSeat, 'gm'>, memory?: TerrainProjection): TerrainProjection {
@@ -216,6 +220,24 @@ export function registerInnSessions<Server extends RawServerBase>(
       return innSnapshot.parse(projectScene(candidate.scene, { role: 'gm' }));
     });
 
+    routes.post('/api/inn-session/preview-move', { bodyLimit: 1024 }, async (request, reply) => {
+      const token = readToken(request.headers.authorization);
+      const session = token && sessions.view(hash(token));
+      if (!token || !session) return reply.code(401).send({ message: 'Session link unavailable' });
+      const parsed = innMovePreviewRequest.safeParse(request.body);
+      if (!parsed.success) return reply.code(400).send({ message: 'Invalid route request' });
+      const view = sceneView(session.scene, session.seat, token);
+      if (view.viewVersion !== parsed.data.viewVersion) return reply.code(409).send({ message: 'The table changed' });
+      const move = view.movableTokenIds.includes(parsed.data.actorId) && planMove(
+        session.scene, audiences[session.seat], parsed.data, new Set(view.scene.cells.map(cell => cell.id)),
+      );
+      if (!move) return reply.code(422).send({ message: 'No route available' });
+      return innMovePreview.parse({
+        ...move,
+        routeProof: routeProof(token, view.viewVersion, parsed.data.actorId, move.route, move.cost),
+      });
+    });
+
     routes.post('/api/inn-session/commands', { bodyLimit: 2048 }, async (request, reply) => {
       const token = readToken(request.headers.authorization);
       if (!token) return reply.code(401).send({ message: 'Session link unavailable' });
@@ -284,7 +306,12 @@ export function registerInnSessions<Server extends RawServerBase>(
             !view.scene.cells.some(cell => cell.id === intent.destinationId))) {
           return { result: 'unavailable' };
         }
-        const resolved = resolveScene(scene, audiences[seat], { ...intent, expectedRevision: scene.revision });
+        const resolved = resolveScene(scene, audiences[seat], { ...intent, expectedRevision: scene.revision },
+          intent.type === 'move' ? new Set(view.scene.cells.map(cell => cell.id)) : undefined);
+        if (intent.type === 'move' && intent.routeProof && resolved.ok && (!resolved.route || resolved.cost === undefined ||
+            intent.routeProof !== routeProof(token, viewVersion, intent.actorId, resolved.route, resolved.cost))) {
+          return { result: 'stale' };
+        }
         return resolved.ok ? { result: 'applied', scene: resolved.scene } : { result: resolved.reason };
       });
       if (!result) return reply.code(401).send({ message: 'Session link unavailable' });

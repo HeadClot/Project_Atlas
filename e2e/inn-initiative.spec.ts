@@ -26,7 +26,11 @@ test('the GM starts initiative and a player ends their turn across live views', 
     await expect(guide.getByRole('button', { name: 'Move token' })).toBeDisabled();
     await gm.getByRole('button', { name: 'Next turn' }).click();
     await expect(initiative).toContainText('Guide’s turn');
+    await guide.getByLabel('Destination').selectOption('balcony-landing');
+    await expect(guide.getByText('Cellar → Stairs → Balcony Landing · 20 ft · 30 ft remaining this turn')).toBeVisible();
     await expect(guide.getByRole('button', { name: 'Move token' })).toBeEnabled();
+    await guide.getByRole('button', { name: 'Move token' }).click();
+    await expect(guide.getByText('10 ft remaining this turn', { exact: false })).toBeVisible();
     await initiative.getByRole('button', { name: 'End my turn' }).click();
     await expect(initiative).toContainText('Round 2 · Unrevealed turn');
 

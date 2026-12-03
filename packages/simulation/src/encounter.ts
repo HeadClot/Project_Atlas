@@ -1,5 +1,13 @@
 import type { EncounterCommand, InitiativeEntry } from '../../domain/src/encounter.ts';
 import type { Audience, Scene, SceneProjection } from '../../domain/src/scene.ts';
+import { starterSpeedFeet } from '../../rules-5e/src/movement.ts';
+
+export function movementLeft(scene: Scene, actorId: string): number | null {
+  const encounter = scene.encounter;
+  return encounter && encounter.order[encounter.activeIndex]?.actorId === actorId
+    ? Math.max(0, starterSpeedFeet - (encounter.movementSpent ?? 0))
+    : null;
+}
 
 export function resolveEncounter(
   scene: Scene, audience: Audience, command: EncounterCommand,
@@ -30,7 +38,7 @@ export function resolveEncounter(
   }
   const activeIndex = (encounter.activeIndex + 1) % encounter.order.length;
   const round = encounter.round + (activeIndex === 0 ? 1 : 0);
-  return { ...scene, revision, encounter: { ...encounter, round, activeIndex, attackUsed: false } };
+  return { ...scene, revision, encounter: { ...encounter, round, activeIndex, attackUsed: false, movementSpent: 0 } };
 }
 
 export function projectEncounter(scene: Scene, projection: SceneProjection, audience: Audience) {

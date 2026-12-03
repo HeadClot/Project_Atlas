@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { innCommandResponse, innGuestAccess, innInvite, innSeatStatuses, innSessionStart, innSessionView } from '@atlas/protocol';
+import { innCommandResponse, innGuestAccess, innInvite, innMovePreview, innSeatStatuses, innSessionStart, innSessionView } from '@atlas/protocol';
 import { openDatabase } from '@atlas/storage';
 import Fastify from 'fastify';
 import { expect, test } from 'vitest';
@@ -38,6 +38,62 @@ async function joinSeat(app: ReturnType<typeof openHost>, gm: string, seat: stri
   const { invite } = await issue(app, gm, seat);
   return innGuestAccess.parse((await redeem(app, invite, proof())).json()).accessToken;
 }
+
+test('route previews respect seat visibility and moves spend one persisted allowance per turn', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'atlas-movement-'));
+  const path = join(directory, 'atlas.sqlite');
+  let app = openHost(path);
+  try {
+    const { gm } = innSessionStart.parse((await app.inject({ method: 'POST', url: '/api/inn-sessions', payload: {} })).json());
+    const guide = await joinSeat(app, gm, 'guide');
+    const display = await joinSeat(app, gm, 'display');
+    const read = async (token: string) => innSessionView.parse((await app.inject({
+      url: '/api/inn-session', headers: authorization(token),
+    })).json());
+    const preview = async (token: string, destinationId: string) => app.inject({
+      method: 'POST', url: '/api/inn-session/preview-move', headers: authorization(token),
+      payload: { viewVersion: (await read(token)).viewVersion, actorId: 'guide', destinationId },
+    });
+    const send = async (token: string, intent: object, viewVersion?: string, commandId = randomUUID()) =>
+      innCommandResponse.parse((await app.inject({
+        method: 'POST', url: '/api/inn-session/commands', headers: authorization(token),
+        payload: { ...intent, commandId, viewVersion: viewVersion ?? (await read(token)).viewVersion },
+      })).json()).result;
+
+    const hidden = await preview(guide, 'concealed-loft');
+    const missing = await preview(guide, 'missing');
+    expect(hidden.statusCode).toBe(422);
+    expect(hidden.json()).toEqual(missing.json());
+    expect((await preview(display, 'stairs')).statusCode).toBe(422);
+    expect(await send(gm, {
+      type: 'start-encounter', entries: [{ actorId: 'guide', mode: 'manual', score: 12 }],
+    })).toBe('applied');
+
+    const version = (await read(guide)).viewVersion;
+    const toLanding = innMovePreview.parse((await preview(guide, 'balcony-landing')).json());
+    expect(toLanding).toMatchObject({ route: ['cellar', 'stairs', 'balcony-landing'], cost: 20, remaining: 30 });
+    const move = { type: 'move', actorId: 'guide', routeProof: toLanding.routeProof };
+    expect(await send(guide, { ...move, destinationId: 'stairs' }, version)).toBe('stale');
+    const commandId = randomUUID();
+    expect(await send(guide, { ...move, destinationId: 'balcony-landing' }, version, commandId)).toBe('applied');
+
+    await app.close();
+    app = openHost(path);
+    expect(await send(guide, { ...move, destinationId: 'balcony-landing' }, version, commandId)).toBe('applied');
+    const back = innMovePreview.parse((await preview(guide, 'stairs')).json());
+    expect(back).toMatchObject({ cost: 10, remaining: 10 });
+    expect(await send(guide, { ...move, destinationId: 'stairs', routeProof: back.routeProof })).toBe('applied');
+    const cellar = innMovePreview.parse((await preview(guide, 'cellar')).json());
+    expect(cellar).toMatchObject({ cost: 10, remaining: 0 });
+    expect(await send(guide, { type: 'move', actorId: 'guide', destinationId: 'cellar' })).toBe('unavailable');
+    expect(await send(guide, { ...move, destinationId: 'cellar', routeProof: cellar.routeProof })).toBe('unavailable');
+    expect(await send(guide, { type: 'advance-turn' })).toBe('applied');
+    expect(innMovePreview.parse((await preview(guide, 'cellar')).json()).remaining).toBe(30);
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 test('an inn command commits once, persists across reopen, and exposes only each seat’s projection', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'atlas-inn-'));

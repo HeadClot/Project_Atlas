@@ -1,4 +1,4 @@
-import { hostInfo, innCommand, innCommandResponse, innCommandStatusResponse, innSessionStart, innSessionView } from '@atlas/protocol';
+import { hostInfo, innCommand, innCommandResponse, innCommandStatusResponse, innMovePreview, innSessionStart, innSessionView } from '@atlas/protocol';
 import type { importedSessionRequest, innFogAction, innMapEdit, innNpcAction } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -15,7 +15,7 @@ import { InnSeats, JoinInn, storedGuestToken } from './inn-seats.tsx';
 
 type SessionView = ReturnType<typeof innSessionView.parse>;
 type Command = ReturnType<typeof innCommand.parse>;
-type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'destinationId'>
+type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'destinationId' | 'routeProof'>
   | Pick<Extract<Command, { type: 'damage-wall' }>, 'type' | 'wallId' | 'damage'>
   | Pick<Extract<Command, { type: 'roll-dice' }>, 'type' | 'notation' | 'audience'>
   | EncounterCommand
@@ -162,6 +162,11 @@ function LiveInn({ token }: { token: string }) {
   const [recovery, setRecovery] = useState<'failed' | 'missing'>();
   const [actorChoice, setActorChoice] = useState('');
   const [destinationChoice, setDestinationChoice] = useState('');
+  const [routeState, setRouteState] = useState<{
+    key: string;
+    preview?: ReturnType<typeof innMovePreview.parse>;
+    message?: string;
+  }>();
   const [wallChoice, setWallChoice] = useState('stone-south');
 
   useEffect(() => {
@@ -291,6 +296,41 @@ function LiveInn({ token }: { token: string }) {
   const canMove = canAct && (view?.role === 'gm' ||
     (!view?.combat.combatants.some(token => token.id === actor?.id && token.down) &&
       (!view?.encounter || view.encounter.activeActorId === actor?.id)));
+  const version = view?.viewVersion;
+  const actorId = actor?.id;
+  const destinationId = destination?.id;
+  const routeKey = JSON.stringify([version, actorId, destinationId]);
+  const route = routeState?.key === routeKey ? routeState : undefined;
+  const preview = route?.preview;
+  const withinAllowance = preview && (preview.remaining === null || preview.cost <= preview.remaining);
+
+  useEffect(() => {
+    if (!canMove || !actorId || !destinationId || !version) return;
+    const controller = new AbortController();
+    async function loadRoute() {
+      try {
+        const response = await fetch('/api/inn-session/preview-move', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ viewVersion: version, actorId, destinationId }),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]),
+        });
+        if (response.status === 409 || response.status === 422) {
+          if (!controller.signal.aborted) setRouteState({
+            key: routeKey, message: response.status === 422 ? 'No route available.' : 'The table changed. Updating route…',
+          });
+        } else {
+          if (!response.ok) throw new Error('Route preview failed');
+          const preview = innMovePreview.parse(await response.json());
+          if (!controller.signal.aborted) setRouteState({ key: routeKey, preview });
+        }
+      } catch {
+        if (!controller.signal.aborted) setRouteState({ key: routeKey, message: 'The host could not preview this route.' });
+      }
+    }
+    void loadRoute();
+    return () => controller.abort();
+  }, [actorId, canMove, destinationId, routeKey, token, version]);
 
   function damageWall(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -326,7 +366,9 @@ function LiveInn({ token }: { token: string }) {
       {actor && (
         <form className="map-controls" onSubmit={event => {
           event.preventDefault();
-          if (destination) submit({ type: 'move', actorId: actor.id, destinationId: destination.id });
+          if (canMove && destination && preview && withinAllowance) {
+            submit({ type: 'move', actorId: actor.id, destinationId: destination.id, routeProof: preview.routeProof });
+          }
         }}>
           <label>Token
             <select value={actor.id} onChange={event => setActorChoice(event.target.value)}>
@@ -340,7 +382,16 @@ function LiveInn({ token }: { token: string }) {
               ))}
             </select>
           </label>
-          <button disabled={!canMove || !destination}>Move token</button>
+          <button disabled={!canMove || !withinAllowance}>Move token</button>
+          {canMove && destination && <p role="status">
+            {preview ? (
+              <>
+                {preview.route.map(label).join(' → ')} · {preview.cost} ft
+                {preview.remaining !== null && ` · ${preview.remaining} ft remaining this turn`}
+                {!withinAllowance && ' · Beyond movement allowance'}
+              </>
+            ) : (route?.message ?? 'Checking route…')}
+          </p>}
         </form>
       )}
       {actionStatus && <p role="status">{actionStatus}</p>}

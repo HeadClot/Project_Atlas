@@ -9,6 +9,7 @@ export interface Encounter {
   readonly round: number;
   readonly activeIndex: number;
   readonly attackUsed?: boolean;
+  readonly movementSpent?: number;
 }
 
 export const initiativeLimit = 1000;

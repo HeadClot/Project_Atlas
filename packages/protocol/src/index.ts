@@ -79,6 +79,14 @@ const viewVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export const innCommandId = z.uuid();
 const commandFields = { commandId: innCommandId, viewVersion };
 const commandTarget = z.string().min(1).max(128);
+const moveTarget = { actorId: commandTarget, destinationId: commandTarget };
+export const innMovePreviewRequest = z.strictObject({ ...moveTarget, viewVersion });
+export const innMovePreview = z.object({
+  route: z.array(commandTarget).min(1),
+  cost: z.int().nonnegative(),
+  remaining: z.int().nonnegative().nullable(),
+  routeProof: viewVersion,
+});
 const addNpc = { type: z.literal('add-npc'), label: z.string().trim().min(1).max(60), cellId: commandTarget, hidden: z.boolean() };
 const hideNpc = { type: z.literal('set-npc-hidden'), actorId: commandTarget, hidden: z.boolean() };
 const removeNpc = { type: z.literal('remove-npc'), actorId: commandTarget };
@@ -121,7 +129,7 @@ const initiativeInput = z.discriminatedUnion('mode', [
 ]);
 export const innRollAudience = z.enum(rollAudiences);
 export const innCommand = z.discriminatedUnion('type', [
-  z.strictObject({ ...commandFields, type: z.literal('move'), actorId: commandTarget, destinationId: commandTarget }),
+  z.strictObject({ ...commandFields, type: z.literal('move'), ...moveTarget, routeProof: viewVersion.optional() }),
   z.strictObject({ ...commandFields, type: z.literal('damage-wall'), wallId: commandTarget, damage: z.int().min(1) }),
   z.strictObject({
     ...commandFields, type: z.literal('roll-dice'),

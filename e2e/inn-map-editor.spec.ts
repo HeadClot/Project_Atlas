@@ -27,8 +27,8 @@ test('a GM previews and publishes stair edits that change a player’s route', a
     await guide.reload();
     await expect(guide.getByText('Connected as Player.')).toBeVisible();
     await guide.getByLabel('Destination').selectOption('stairs');
-    await guide.getByRole('button', { name: 'Move token' }).click();
-    await expect(guide.getByText('That action is unavailable.', { exact: true })).toBeVisible();
+    await expect(guide.getByText('No route available.', { exact: true })).toBeVisible();
+    await expect(guide.getByRole('button', { name: 'Move token' })).toBeDisabled();
     await page.reload();
     await page.getByText('Edit map', { exact: true }).click();
     const undo = page.getByRole('button', { name: 'Undo map edit' });

@@ -135,6 +135,11 @@ total. Each seat sees up to its 25 most recent visible rolls.
 In **Initiative**, the GM selects participants and rolls d20 plus a modifier
 or enters scores from physical dice. Ties follow the participant list shown
 at setup. The active player can move their own token and end their turn.
+Choose a destination to preview the route and its cost, then select **Move token**
+to confirm. Routes use visible cells and can cross floors through stairs.
+Each combatant has a starter allowance of 30 feet that refreshes at the start of
+its turn. Each five-foot grid interval counts along the largest axis of a link,
+including elevation. The GM can also reposition tokens outside their turns.
 The GM can advance any turn and end the encounter to resume free movement.
 The host saves the active order and round. Hidden participants appear as an
 unrevealed turn until visible to the viewer.
