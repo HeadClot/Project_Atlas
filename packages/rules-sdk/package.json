@@ -1,0 +1,5 @@
+{
+  "name": "@atlas/rules-sdk",
+  "private": true,
+  "type": "module"
+}

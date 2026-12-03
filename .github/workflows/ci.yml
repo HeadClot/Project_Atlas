@@ -1,0 +1,24 @@
+name: Development checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - run: corepack pnpm install --frozen-lockfile
+      - if: runner.os == 'Linux'
+        run: corepack pnpm exec playwright install --with-deps chromium
+      - if: runner.os == 'Windows'
+        run: corepack pnpm exec playwright install chromium
+      - run: corepack pnpm check

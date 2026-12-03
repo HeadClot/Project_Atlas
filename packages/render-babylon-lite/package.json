@@ -1,0 +1,8 @@
+{
+  "name": "@atlas/render-babylon-lite",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@babylonjs/lite": "^1.34.0"
+  }
+}

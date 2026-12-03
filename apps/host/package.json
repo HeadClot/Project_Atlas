@@ -1,0 +1,14 @@
+{
+  "name": "@atlas/host",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.ts"
+  },
+  "dependencies": {
+    "@atlas/protocol": "workspace:*",
+    "@atlas/storage": "workspace:*",
+    "@fastify/websocket": "^11.0.0",
+    "fastify": "^5.7.0"
+  }
+}

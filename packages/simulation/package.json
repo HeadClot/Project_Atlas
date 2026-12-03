@@ -1,0 +1,5 @@
+{
+  "name": "@atlas/simulation",
+  "private": true,
+  "type": "module"
+}
