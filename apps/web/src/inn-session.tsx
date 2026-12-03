@@ -1,5 +1,5 @@
 import { hostInfo, innCommand, innCommandResponse, innCommandStatusResponse, innSessionStart, innSessionView } from '@atlas/protocol';
-import type { importedSessionRequest, innFogAction, innMapEdit } from '@atlas/protocol';
+import type { importedSessionRequest, innFogAction, innMapEdit, innNpcAction } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { EncounterCommand } from '../../../packages/domain/src/encounter.ts';
@@ -10,6 +10,7 @@ import { InnEncounter } from './inn-encounter.tsx';
 import { InnFog } from './inn-fog.tsx';
 import { InnMapImport } from './inn-map-import.tsx';
 import { InnMapEditor } from './inn-map-editor.tsx';
+import { InnNpcs } from './inn-npcs.tsx';
 import { InnSeats, JoinInn, storedGuestToken } from './inn-seats.tsx';
 
 type SessionView = ReturnType<typeof innSessionView.parse>;
@@ -22,6 +23,7 @@ type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'des
   | { type: 'restore-actor-hp'; actorId: string }
   | Pick<Extract<Command, { type: 'edit-combat-profile' }>, 'type' | 'actorId' | 'profile' | 'hp'>
   | ReturnType<typeof innFogAction.parse>
+  | ReturnType<typeof innNpcAction.parse>
   | { type: 'undo-map-edit' | 'redo-map-edit' }
   | ReturnType<typeof innMapEdit.parse>;
 
@@ -308,6 +310,7 @@ function LiveInn({ token }: { token: string }) {
         onHistory={action => submit({ type: action === 'undo' ? 'undo-map-edit' : 'redo-map-edit' })} />}
       {view?.role === 'gm' && <InnFog view={view} disabled={!canAct} submit={submit} />}
       {view?.role === 'gm' && <InnCombatProfiles view={view} disabled={!canAct} submit={submit} />}
+      {view?.role === 'gm' && <InnNpcs view={view} disabled={!canAct} submit={submit} />}
       {view?.role === 'gm' && (
         <form className="map-controls" onSubmit={damageWall}>
           <label>Wall

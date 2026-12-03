@@ -143,6 +143,11 @@ damage modifier independently for each token. The GM can also restore a
 token to full HP.
 [D&D attack and damage rules](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game)
 
+Under **NPCs**, the GM can place an NPC on an unoccupied cell, including on
+an imported map. Hidden NPCs stay in the GM view until revealed. Use the
+regular move, combat profile, and initiative controls for the new token.
+End an encounter before removing one of its participants.
+
 ### Start from a Universal VTT map
 
 Open **Play the inn**, expand **Import a Universal VTT map**, and choose
@@ -165,9 +170,9 @@ then **Apply map edit** to publish it. The host updates movement and sight
 together and asks for a new preview if the live scene has changed.
 
 **Undo map edit** and **Redo map edit** work across reloads and host restarts.
-Atlas keeps up to 20 recent edits eligible for undo. Movement, strikes, and wall
-damage close that edit history. Publishing a new edit after undo starts a
-new branch of edits.
+Atlas keeps up to 20 recent edits eligible for undo. Movement, strikes, wall
+damage, and NPC placement or removal close that edit history. A new edit
+after undo clears the redo history.
 
 ## Back up and restore the inn
 

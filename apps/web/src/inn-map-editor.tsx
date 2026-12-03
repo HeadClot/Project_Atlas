@@ -99,7 +99,7 @@ export function InnMapEditor({ view, token, disabled, onApply, onHistory }: {
           onHistory('redo');
         }}>Redo map edit</button>
       </div>
-      <p>Movement, strikes, and wall damage close the previous edit history.</p>
+      <p>Movement, strikes, wall damage, and NPC placement or removal close the previous edit history.</p>
       <form className="map-controls" onSubmit={event => void preview(event)} onChange={() => setDraft(undefined)}>
         <label>Edit
           <select disabled={preparing} value={mode} onChange={event => setMode(event.target.value as Edit['type'])}>

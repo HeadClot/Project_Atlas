@@ -79,6 +79,10 @@ const viewVersion = z.string().regex(/^[a-f0-9]{64}$/);
 export const innCommandId = z.uuid();
 const commandFields = { commandId: innCommandId, viewVersion };
 const commandTarget = z.string().min(1).max(128);
+const addNpc = { type: z.literal('add-npc'), label: z.string().trim().min(1).max(60), cellId: commandTarget, hidden: z.boolean() };
+const hideNpc = { type: z.literal('set-npc-hidden'), actorId: commandTarget, hidden: z.boolean() };
+const removeNpc = { type: z.literal('remove-npc'), actorId: commandTarget };
+export const innNpcAction = z.discriminatedUnion('type', [z.strictObject(addNpc), z.strictObject(hideNpc), z.strictObject(removeNpc)]);
 const hpValue = z.int().min(0).max(10000);
 export const innCombatProfile = z.strictObject({
   maxHp: z.int().min(1).max(10000),
@@ -137,6 +141,9 @@ export const innCommand = z.discriminatedUnion('type', [
   z.strictObject({ ...commandFields, ...fogFields }),
   z.strictObject({ ...commandFields, ...resetFogFields }),
   z.strictObject({ ...commandFields, type: z.literal('strike'), targetId: commandTarget }),
+  z.strictObject({ ...commandFields, ...addNpc }),
+  z.strictObject({ ...commandFields, ...hideNpc }),
+  z.strictObject({ ...commandFields, ...removeNpc }),
   z.strictObject({ ...commandFields, type: z.literal('restore-actor-hp'), actorId: commandTarget }),
   z.strictObject({
     ...commandFields, type: z.literal('edit-combat-profile'), actorId: commandTarget, profile: innCombatProfile, hp: hpValue,
@@ -164,6 +171,10 @@ export const innSessionView = z.object({
   mapHistory: z.object({ canUndo: z.boolean(), canRedo: z.boolean() }).optional(),
   fog: z.partialRecord(innGuestSeat, z.record(commandTarget, z.enum(['reveal', 'conceal']))).optional(),
   fogCellIds: z.array(commandTarget).optional(),
+  npcTools: z.object({
+    spawnCells: z.array(commandTarget),
+    actors: z.array(z.object({ id: commandTarget, label: z.string(), hidden: z.boolean(), canRemove: z.boolean() })),
+  }).optional(),
   combat: z.object({
     combatants: z.array(innCombatProfile.partial().extend({
       id: commandTarget, label: z.string(), down: z.boolean(), hp: hpValue.optional(),

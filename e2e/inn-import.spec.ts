@@ -26,6 +26,12 @@ test('a GM previews a UVTT file and opens a closed portal in the imported live s
     await live.getByRole('button', { name: '3D' }).click();
     await expect(live.getByText('Showing 3D.', { exact: true })).toBeVisible();
   }
+  await page.getByText('NPCs', { exact: true }).click();
+  await page.getByLabel('NPC name').fill('Hall Patrol');
+  await page.getByLabel('NPC spawn').selectOption('tile-1-1');
+  await page.getByLabel('Hide from guests').check();
+  await page.getByRole('button', { name: 'Place NPC' }).click();
+  await expect(live.getByText('Hall Patrol', { exact: true })).toBeVisible();
   await page.getByText('Manage seats', { exact: true }).click();
   await page.getByRole('button', { name: 'Invite Scout player' }).click();
   const link = await page.getByRole('link', { name: 'Scout player invite link' }).getAttribute('href');
@@ -35,6 +41,11 @@ test('a GM previews a UVTT file and opens a closed portal in the imported live s
     await scout.goto(link!);
     await scout.getByRole('button', { name: 'Join session' }).click();
     await expect(scout.getByRole('region', { name: 'Live map' })).toBeVisible();
+    await expect(scout.getByText('Connected as Player.')).toBeVisible();
+    await expect(scout.getByText('Hall Patrol', { exact: true })).toHaveCount(0);
+    await expect(scout.getByText('NPCs', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Reveal Hall Patrol' }).click();
+    await expect(scout.getByText('Hall Patrol', { exact: true })).toBeVisible();
     const destination = scout.getByLabel('Destination');
     const farTile = destination.locator('option[value="tile-3-2"]');
     await expect(farTile).toHaveCount(0);

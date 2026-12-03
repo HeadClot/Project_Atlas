@@ -17,6 +17,7 @@ import { rollStrike } from '../../../packages/rules-5e/src/strike.ts';
 import { parseDice, rollDice } from '../../../packages/rules-sdk/src/dice.ts';
 import { projectEncounter, resolveEncounter } from '../../../packages/simulation/src/encounter.ts';
 import { projectCombat, resolveStrike } from '../../../packages/simulation/src/combat.ts';
+import { npcTools, resolveNpc } from '../../../packages/simulation/src/npc.ts';
 import { projectScene } from '../../../packages/simulation/src/project.ts';
 import { changeFog, showRevealedTerrain } from '../../../packages/simulation/src/fog.ts';
 import { resolveScene } from '../../../packages/simulation/src/resolve.ts';
@@ -73,6 +74,7 @@ function sceneView(scene: Scene, seat: InnSeat, key: string) {
     combat: projectCombat(scene, audience, projection, movableTokenIds),
     ...(audience.role === 'gm' && {
       fog: scene.fog ?? {},
+      npcTools: npcTools(scene),
       fogCellIds: scene.cells.filter(cell => !cell.gmOnly).map(cell => cell.id),
       editLinks: scene.passages.map(({ from, to, kind }) => ({ from, to, kind })),
       mapHistory: { canUndo: Boolean(scene.mapHistory?.undo.length), canRedo: Boolean(scene.mapHistory?.redo.length) },
@@ -235,6 +237,10 @@ export function registerInnSessions<Server extends RawServerBase>(
         }
         const view = sceneView(scene, seat, token);
         if (view.viewVersion !== viewVersion) return { result: 'stale' };
+        if (intent.type === 'add-npc' || intent.type === 'set-npc-hidden' || intent.type === 'remove-npc') {
+          const updated = seat === 'gm' && resolveNpc(scene, intent, () => `npc-${randomUUID()}`);
+          return updated ? { result: 'applied', scene: updated } : { result: 'unavailable' };
+        }
         if (intent.type === 'strike') {
           const updated = resolveStrike(scene, audiences[seat], view.scene, intent.targetId,
             (attacker, armorClass) => rollStrike(sides => randomInt(1, sides + 1), attacker, armorClass));
