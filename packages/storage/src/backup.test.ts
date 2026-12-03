@@ -110,3 +110,52 @@ test('restore rejects corrupt or incompatible snapshots and preserves an existin
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('legacy rolls migrate in place without exposing private history to a replacement guest', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'atlas-roll-migration-'));
+  const path = join(directory, 'atlas.sqlite');
+  const breakdown = { notation: '1d6', faces: [4], total: 4, modifier: 0 };
+  try {
+    {
+      using database = openDatabase(path);
+      const sessions = openInnSessions(database);
+      sessions.create('inn', createInn(), 'gm-hash');
+      sessions.issueInvite('gm-hash', 'scout', 'first-invite', 2000);
+      expect(sessions.redeemInvite('first-invite', 'first-scout', 1000)).toBe(true);
+      for (const [id, token, audience] of [
+        ['public', 'first-scout', 'table'],
+        ['private', 'first-scout', 'self'],
+        ['shared-with-gm', 'first-scout', 'gm'],
+        ['gm-private', 'gm-hash', 'self'],
+      ] as const) {
+        expect(sessions.command(token, id, id, () => ({
+          result: 'applied', roll: { id, audience, rolledAt: 1200, breakdown },
+        }))).toBe('applied');
+      }
+      sessions.revokeSeat('gm-hash', 'scout');
+      sessions.issueInvite('gm-hash', 'scout', 'next-invite', 2000);
+      expect(sessions.redeemInvite('next-invite', 'next-scout', 1000)).toBe(true);
+      database.exec('ALTER TABLE inn_roll DROP COLUMN roller_token_hash');
+    }
+
+    {
+      using database = openDatabase(path);
+      const sessions = openInnSessions(database);
+      expect(sessions.view('gm-hash')?.sessionId).toBe('inn');
+      expect(sessions.rolls('inn', 'gm', 'gm-hash').map(roll => roll.id)).toEqual(['gm-private', 'shared-with-gm', 'public']);
+      expect(sessions.rolls('inn', 'scout', 'next-scout').map(roll => roll.id)).toEqual(['public']);
+      expect(sessions.commandStatus('next-scout', 'private')).toEqual({ result: 'applied' });
+      expect(database.prepare('SELECT count(*) AS count FROM inn_roll').get()?.count).toBe(4);
+      expect(sessions.command('next-scout', 'new', 'new', () => ({
+        result: 'applied', roll: { id: 'new', audience: 'self', rolledAt: 1300, breakdown },
+      }))).toBe('applied');
+    }
+
+    const snapshot = await createAtlasBackup(path, directory);
+    const restored = await restoreAtlasBackup(snapshot.directory, join(directory, 'restored'));
+    using database = openDatabase(restored.databasePath);
+    expect(openInnSessions(database).rolls('inn', 'scout', 'next-scout').map(roll => roll.id)).toEqual(['new', 'public']);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

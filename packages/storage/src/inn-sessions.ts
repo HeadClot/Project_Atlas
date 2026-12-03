@@ -18,6 +18,22 @@ type RollEvent = {
 };
 type RollRow = Omit<RollEvent, 'breakdown'> & { seat: Exclude<InnSeat, 'display'>; breakdown: string };
 
+const createRollTable = `
+  CREATE TABLE IF NOT EXISTS inn_roll (
+    sequence INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    session_id TEXT NOT NULL,
+    seat TEXT NOT NULL CHECK (seat IN ('gm', 'scout', 'guide')),
+    command_id TEXT NOT NULL,
+    roller_token_hash TEXT NOT NULL,
+    audience TEXT NOT NULL CHECK (audience IN ('table', 'gm', 'self')),
+    rolled_at INTEGER NOT NULL,
+    breakdown TEXT NOT NULL,
+    FOREIGN KEY (session_id, seat, command_id) REFERENCES inn_command_receipt(session_id, seat, command_id),
+    UNIQUE (session_id, seat, command_id)
+  ) STRICT;
+`;
+
 export function openInnSessions(database: DatabaseSync, prepareScene?: (scene: Scene, previous?: Scene) => Scene) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS inn_session (
@@ -49,20 +65,6 @@ export function openInnSessions(database: DatabaseSync, prepareScene?: (scene: S
       FOREIGN KEY (session_id, seat) REFERENCES inn_seat(session_id, seat),
       PRIMARY KEY (session_id, seat)
     ) STRICT;
-    CREATE TABLE IF NOT EXISTS inn_roll (
-      sequence INTEGER PRIMARY KEY,
-      id TEXT NOT NULL UNIQUE,
-      session_id TEXT NOT NULL,
-      seat TEXT NOT NULL CHECK (seat IN ('gm', 'scout', 'guide')),
-      command_id TEXT NOT NULL,
-      roller_token_hash TEXT NOT NULL,
-      audience TEXT NOT NULL CHECK (audience IN ('table', 'gm', 'self')),
-      rolled_at INTEGER NOT NULL,
-      breakdown TEXT NOT NULL,
-      FOREIGN KEY (session_id, seat, command_id) REFERENCES inn_command_receipt(session_id, seat, command_id),
-      UNIQUE (session_id, seat, command_id)
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS inn_roll_session_sequence ON inn_roll(session_id, sequence DESC);
     CREATE TABLE IF NOT EXISTS inn_map_event (
       sequence INTEGER PRIMARY KEY,
       session_id TEXT NOT NULL,
@@ -91,6 +93,24 @@ export function openInnSessions(database: DatabaseSync, prepareScene?: (scene: S
     if (!columns.some(column => column.name === 'active')) {
       database.exec('ALTER TABLE inn_seat ADD COLUMN active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1))');
     }
+    database.exec(createRollTable);
+    if (!database.prepare('PRAGMA table_info(inn_roll)').all().some(column => column.name === 'roller_token_hash')) {
+      // The GM credential is stable. Legacy guest rolls could predate a seat handoff.
+      // An empty hash keeps those rolls from being attributed to the current guest.
+      database.exec(`
+        ALTER TABLE inn_roll RENAME TO inn_roll_legacy;
+        ${createRollTable}
+        INSERT INTO inn_roll (
+          sequence, id, session_id, seat, command_id, roller_token_hash, audience, rolled_at, breakdown
+        )
+        SELECT r.sequence, r.id, r.session_id, r.seat, r.command_id, COALESCE(gm.token_hash, ''),
+          r.audience, r.rolled_at, r.breakdown
+        FROM inn_roll_legacy r
+        LEFT JOIN inn_seat gm ON gm.session_id = r.session_id AND gm.seat = 'gm' AND r.seat = 'gm';
+        DROP TABLE inn_roll_legacy;
+      `);
+    }
+    database.exec('CREATE INDEX IF NOT EXISTS inn_roll_session_sequence ON inn_roll(session_id, sequence DESC)');
   });
 
   const insertSession = database.prepare('INSERT INTO inn_session VALUES (?, ?)');
