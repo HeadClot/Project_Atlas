@@ -52,8 +52,27 @@ corepack pnpm start
 
 HTTP carries credentials unencrypted. Browsers that require a secure context
 for WebGPU use Pixi 2D. If the host firewall blocks another device, allow the
-selected TCP port on the private network. The current host is for local and
-trusted LAN play.
+selected TCP port on the private network.
+
+### Host remote seats through HTTPS
+
+Run Atlas and an HTTPS reverse proxy on the same PC. Set
+`ATLAS_PUBLIC_ORIGIN` to the public HTTPS origin (for example
+`https://atlas.example.net`) and start Atlas with `corepack pnpm start`.
+This mode binds Atlas to loopback. Use the URL printed for the host PC to
+start a session or import a map. Guest invites use the public origin.
+
+With Caddy, use the sample config and give Caddy the same
+`ATLAS_PUBLIC_ORIGIN` and `ATLAS_HOST_PORT` environment settings. Point
+the hostname at the proxy and direct the public HTTP/HTTPS traffic to
+Caddy so it can set up HTTPS. The Atlas backend port stays on loopback.
+Keep the public Host header and have the proxy set `X-Forwarded-Proto: https`.
+[Caddyfile example](docs/Caddyfile.example) · [Caddy HTTPS setup](https://caddyserver.com/docs/quick-starts/reverse-proxy)
+
+From a device outside the LAN, load the public URL and claim a fresh seat
+invite. If the URL is unreachable, check public DNS, proxy reachability,
+and whether your internet connection allows inbound traffic. Atlas can
+also be used over a private network with the LAN setup above.
 
 ## Play the inn
 

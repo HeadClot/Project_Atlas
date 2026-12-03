@@ -1,6 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { isIPv4 } from 'node:net';
 
+function validDnsName(name: string) {
+  return name.length <= 253 && name.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+}
+
+function readPublicOrigin(value: string) {
+  const url = URL.parse(value);
+  if (!url || !/^https:\/\/[^/?#\\]+\/?$/i.test(value) || url.username || url.password ||
+      !url.hostname.includes('.') || isIPv4(url.hostname) || !validDnsName(url.hostname)) {
+    throw new Error('ATLAS_PUBLIC_ORIGIN must be an HTTPS origin with a DNS hostname');
+  }
+  return url;
+}
+
 function isPrivateAddress(address: string) {
   if (!isIPv4(address)) return false;
   const [first, second = 0] = address.split('.').map(Number);
@@ -14,17 +27,21 @@ export function hostConfig(env: NodeJS.ProcessEnv, serveWeb: boolean) {
   const key = env.ATLAS_TLS_KEY;
   const cert = env.ATLAS_TLS_CERT;
   const hostname = env.ATLAS_LAN_HOSTNAME?.toLowerCase();
+  const publicUrl = env.ATLAS_PUBLIC_ORIGIN === undefined ? undefined : readPublicOrigin(env.ATLAS_PUBLIC_ORIGIN);
   if ((key === undefined) !== (cert === undefined) || key === '' || cert === '') {
     throw new Error('Set ATLAS_TLS_KEY and ATLAS_TLS_CERT together to PEM files');
   }
-  if (!serveWeb && [lanAddress, hostname, key, cert, env.ATLAS_ALLOW_INSECURE_LAN].some(value => value !== undefined)) {
-    throw new Error('LAN and TLS settings require the built web host. Run corepack pnpm start');
+  if (!serveWeb && [lanAddress, hostname, key, cert, publicUrl, env.ATLAS_ALLOW_INSECURE_LAN]
+    .some(value => value !== undefined)) {
+    throw new Error('Network settings require the built web host. Run corepack pnpm start');
+  }
+  if (publicUrl && [lanAddress, hostname, key, cert, env.ATLAS_ALLOW_INSECURE_LAN].some(value => value !== undefined)) {
+    throw new Error('ATLAS_PUBLIC_ORIGIN requires a same-PC proxy and a loopback-only Atlas backend');
   }
   if (lanAddress !== undefined && !isPrivateAddress(lanAddress)) {
     throw new Error('ATLAS_LAN_ADDRESS must be a private IPv4 address assigned to this PC');
   }
-  if (hostname !== undefined && (!lanAddress || hostname.length > 253 ||
-      !hostname.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)))) {
+  if (hostname !== undefined && (!lanAddress || !validDnsName(hostname))) {
     throw new Error('ATLAS_LAN_HOSTNAME requires a LAN address and a valid local DNS name');
   }
   if (lanAddress && !key && env.ATLAS_ALLOW_INSECURE_LAN !== '1') {
@@ -38,5 +55,5 @@ export function hostConfig(env: NodeJS.ProcessEnv, serveWeb: boolean) {
   const defaultPort = tls ? 443 : 80;
   const hosts = new Set(names.flatMap(name => port === defaultPort ? [name, `${name}:${port}`] : [`${name}:${port}`]));
   const playerUrl = `${scheme}://${hostname ?? address}:${port}/`;
-  return { address, port, tls, scheme, hosts, playerUrl };
+  return { address, port, tls, scheme, hosts, playerUrl, publicUrl };
 }

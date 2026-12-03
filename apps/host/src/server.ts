@@ -7,6 +7,7 @@ import Fastify from 'fastify';
 import type { FastifyInstance, RawServerBase } from 'fastify';
 import { hostDatabasePath } from './database-path.ts';
 import { hostConfig } from './host-config.ts';
+import { registerHostAccess } from './host-access.ts';
 import { registerInnDemo } from './inn-demo.ts';
 import { registerInnSessions } from './inn-sessions.ts';
 import { registerWebApp } from './web-app.ts';
@@ -32,19 +33,8 @@ async function runHost<Server extends RawServerBase>(app: FastifyInstance<Server
   try {
     const database = openDatabase(databasePath);
     app.addHook('onClose', () => database.close());
+    registerHostAccess(app, config, serveWeb);
     if (serveWeb) {
-      app.addHook('onRequest', async (request, reply) => {
-        const host = request.headers.host?.toLowerCase();
-        const origin = request.headers.origin;
-        if (!host || !config.hosts.has(host)) {
-          return reply.code(403).send({ message: 'Use the configured Atlas host address' });
-        }
-        if (origin && new URL(`${config.scheme}://${host}`).origin !== origin) {
-          return reply.code(403).send({ message: 'Use the same origin as the Atlas web client' });
-        }
-        reply.header('Referrer-Policy', 'no-referrer');
-        reply.header('X-Content-Type-Options', 'nosniff');
-      });
       registerWebApp(app, webDist);
     }
     app.get('/api/health', async () => {
@@ -52,10 +42,11 @@ async function runHost<Server extends RawServerBase>(app: FastifyInstance<Server
       return healthResponse.parse({ status: 'ok', storage: 'sqlite' });
     });
     registerInnDemo(app);
-    registerInnSessions(app, database);
+    registerInnSessions(app, database, Date.now, config.publicUrl?.origin);
     await app.listen({ host: config.address, port: config.port });
     if (serveWeb) {
       app.log.info(`Open Atlas at ${config.playerUrl}`);
+      if (config.publicUrl) app.log.info(`Guest links use ${config.publicUrl.origin}`);
       if (process.env.ATLAS_LAN_ADDRESS && !config.tls) {
         app.log.warn('Trusted LAN HTTP is enabled. Traffic is unencrypted and browsers may be limited to 2D.');
       }

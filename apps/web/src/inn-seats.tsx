@@ -142,7 +142,8 @@ export function InnSeats({ token, connected }: { token: string; connected: boole
                 <button type="button" disabled={!connected || pending || (!status?.active && !status?.inviteExpiresAt)}
                   onClick={() => void changeSeat(seat, 'revoke')}>{`Revoke ${seatLabels[seat]}`}</button>
                 {currentInvite && (
-                  <a href={`/inn#invite=${currentInvite.invite}`} target="_blank" rel="noopener noreferrer">
+                  <a href={`${currentInvite.origin ?? ''}/inn#invite=${currentInvite.invite}`}
+                    target="_blank" rel="noopener noreferrer">
                     {`${seatLabels[seat]} invite link`}
                   </a>
                 )}

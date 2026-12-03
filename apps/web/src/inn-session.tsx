@@ -1,4 +1,4 @@
-import { innCommand, innCommandResponse, innCommandStatusResponse, innSessionStart, innSessionView } from '@atlas/protocol';
+import { hostInfo, innCommand, innCommandResponse, innCommandStatusResponse, innSessionStart, innSessionView } from '@atlas/protocol';
 import type { importedSessionRequest, innFogAction, innMapEdit } from '@atlas/protocol';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
@@ -68,6 +68,10 @@ export function InnSession() {
   const [fragment, setFragment] = useState(() => window.location.hash.slice(1));
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState('');
+  const [canStartSession, setCanStartSession] = useState<boolean>();
+  const invite = fragment.startsWith('invite=') ? fragment.slice('invite='.length) : undefined;
+  const token = fragment === 'seat' ? storedGuestToken() : fragment;
+  const isLobby = invite === undefined && !token;
 
   useEffect(() => {
     function followLink() {
@@ -76,6 +80,23 @@ export function InnSession() {
     window.addEventListener('hashchange', followLink);
     return () => window.removeEventListener('hashchange', followLink);
   }, []);
+
+  useEffect(() => {
+    if (!isLobby) return;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch('/api/host-info', { signal: controller.signal });
+        if (!response.ok) throw new Error('Host settings unavailable');
+        const info = hostInfo.parse(await response.json());
+        if (!controller.signal.aborted) setCanStartSession(info.canStartSession);
+      } catch {
+        if (!controller.signal.aborted) setError('The host could not load the lobby. Reload to try again.');
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [isLobby]);
 
   async function start(imported?: ReturnType<typeof importedSessionRequest.parse>) {
     setStarting(true);
@@ -96,8 +117,6 @@ export function InnSession() {
     }
   }
 
-  const invite = fragment.startsWith('invite=') ? fragment.slice('invite='.length) : undefined;
-  const token = fragment === 'seat' ? storedGuestToken() : fragment;
   return (
     <>
       <a href="/">Back to Project Atlas</a>
@@ -106,11 +125,17 @@ export function InnSession() {
         token ? <LiveInn key={token} token={token} /> : (
         <section className="inn" aria-labelledby="inn-lobby">
           <h2 id="inn-lobby">Play the inn</h2>
-          <p>Start as GM and share seat links with the Scout, Guide, and table display.</p>
-          <button type="button" onClick={() => void start()} disabled={starting}>
-            {starting ? 'Starting…' : 'Start inn session'}
-          </button>
-          <InnMapImport starting={starting} onStart={request => void start(request)} />
+          {canStartSession === false && <p>Open the invite link from your GM to join the session.</p>}
+          {canStartSession && (
+            <>
+              <p>Start as GM and share seat links with the Scout, Guide, and table display.</p>
+              <button type="button" onClick={() => void start()} disabled={starting}>
+                {starting ? 'Starting…' : 'Start inn session'}
+              </button>
+              <InnMapImport starting={starting} onStart={request => void start(request)} />
+            </>
+          )}
+          {canStartSession === undefined && !error && <p role="status">Loading lobby…</p>}
           {error && <p role="alert">{error}</p>}
         </section>
       )}

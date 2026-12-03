@@ -1,0 +1,5 @@
+{$ATLAS_PUBLIC_ORIGIN} {
+	@localOnly path /api/inn-sessions /api/inn-sessions/preview-map
+	respond @localOnly "Start or import a session from the host PC." 403
+	reverse_proxy 127.0.0.1:{$ATLAS_HOST_PORT:3001}
+}

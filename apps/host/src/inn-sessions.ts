@@ -93,7 +93,7 @@ function readTokenHash(authorization: string | undefined) {
 }
 
 export function registerInnSessions<Server extends RawServerBase>(
-  app: FastifyInstance<Server>, database: DatabaseSync, now = Date.now,
+  app: FastifyInstance<Server>, database: DatabaseSync, now = Date.now, inviteOrigin?: string,
 ) {
   const sessions = openInnSessions(database, prepareExploration);
   app.register(async function innSessionRoutes(routes) {
@@ -148,7 +148,7 @@ export function registerInnSessions<Server extends RawServerBase>(
       if (!gmTokenHash || !sessions.issueInvite(gmTokenHash, seat.data, hash(invite), expiresAt)) {
         return reply.code(403).send({ message: 'Seat management requires GM access' });
       }
-      return reply.code(201).send(innInvite.parse({ invite, expiresAt }));
+      return reply.code(201).send(innInvite.parse({ invite, expiresAt, origin: inviteOrigin }));
     });
 
     routes.delete('/api/inn-session/seats/:seat', async (request, reply) => {

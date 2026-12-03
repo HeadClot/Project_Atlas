@@ -8,6 +8,7 @@ export const healthResponse = z.object({
   status: z.literal('ok'),
   storage: z.literal('sqlite'),
 });
+export const hostInfo = z.object({ canStartSession: z.boolean() });
 
 const id = z.string().min(1);
 const point = z.object({ x: z.int(), y: z.int(), z: z.int() });
@@ -57,6 +58,7 @@ export const innSessionStart = z.strictObject({ gm: innSessionToken });
 export const innInvite = z.strictObject({
   invite: innSessionToken,
   expiresAt: z.int().positive(),
+  origin: z.url({ protocol: /^https$/ }).optional(),
 });
 export const innInviteRedemption = z.strictObject({
   invite: innSessionToken,
