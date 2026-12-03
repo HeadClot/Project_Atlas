@@ -58,7 +58,8 @@ export function InnMap({ title, projection, floor, setFloor, loadStatus, childre
   const [fallback, setFallback] = useState(false);
   const [mapStatus, setMapStatus] = useState('');
   const viewport = useRef<HTMLDivElement>(null);
-  const floors = ['lower', 'ground', 'upper'].filter(id => projection?.cells.some(cell => cell.floorId === id));
+  const floors = ['lower', 'ground', 'upper'].filter(id => projection?.cells.some(cell => cell.floorId === id) ||
+    projection?.explored?.cells.some(cell => cell.floorId === id));
   const activeFloor = floors.includes(floor) ? floor : floors[0] ?? '';
 
   useEffect(() => {
@@ -137,6 +138,7 @@ export function InnMap({ title, projection, floor, setFloor, loadStatus, childre
       </div>
       <div className="map" ref={viewport} />
       <p className="map-status" aria-live="polite">{projection ? mapStatus : loadStatus}</p>
+      {projection?.explored && <p>Dimmed terrain was previously explored.</p>}
       <h3>Visible tokens</h3>
       {tokens.length ? <ul>{tokens.map(token => <li key={token.id}>{token.label}</li>)}</ul> : <p>None on this floor.</p>}
     </section>

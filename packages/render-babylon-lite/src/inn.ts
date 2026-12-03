@@ -17,14 +17,16 @@ export async function drawInn(
     disposeEngine(engine);
   };
   try {
-    const focus = projection.cells.find(cell => cell.floorId === floorId)?.position.y ?? 0;
+    const terrain = [...projection.cells, ...projection.explored?.cells ?? []];
+    const focus = terrain.find(cell => cell.floorId === floorId)?.position.y ?? 0;
+    const tiles = terrain.filter(cell => cell.position.y <= focus);
     const cells = new Map(projection.cells.filter(cell => cell.position.y <= focus).map(cell => [cell.id, cell.position]));
     scene.clearColor = { r: 0.08, g: 0.12, b: 0.15, a: 1 };
     let radius = 10;
     let target = vec3(0.7, focus / 1000 - 0.8, 0.6);
-    if (projection.gridSize && cells.size) {
-      const xs = [...cells.values()].map(point => point.x);
-      const zs = [...cells.values()].map(point => point.z);
+    if (projection.gridSize && tiles.length) {
+      const xs = tiles.map(cell => cell.position.x);
+      const zs = tiles.map(cell => cell.position.z);
       const minX = Math.min(...xs), maxX = Math.max(...xs);
       const minZ = Math.min(...zs), maxZ = Math.max(...zs);
       radius = Math.max(8, Math.hypot(maxX - minX + projection.gridSize, maxZ - minZ + projection.gridSize) * 0.0014);
@@ -37,6 +39,10 @@ export async function drawInn(
     floor.diffuseColor = [0.27, 0.34, 0.31];
     const stone = createStandardMaterial();
     stone.diffuseColor = [0.89, 0.73, 0.55];
+    const exploredFloor = createStandardMaterial();
+    exploredFloor.diffuseColor = [0.12, 0.17, 0.16];
+    const exploredStone = createStandardMaterial();
+    exploredStone.diffuseColor = [0.34, 0.29, 0.23];
     const figure = createStandardMaterial();
     figure.diffuseColor = [0.76, 0.93, 0.81];
 
@@ -48,18 +54,20 @@ export async function drawInn(
       addToScene(scene, mesh);
     }
     const tile = (projection.gridSize ?? 1500) * 0.96;
-    for (const position of cells.values()) {
-      addBox({ ...position, y: position.y - 80 }, tile, 160, tile, floor);
+    for (const { id, position } of tiles) {
+      addBox({ ...position, y: position.y - 80 }, tile, 160, tile, cells.has(id) ? floor : exploredFloor);
     }
-    for (const { bounds: { min, max }, segment, stage } of projection.walls) {
+    const visibleWalls = new Set(projection.walls.map(wall => wall.id));
+    for (const { id, bounds: { min, max }, segment, stage } of [...projection.walls, ...projection.explored?.walls ?? []]) {
       if (min.y > focus || stage === 'destroyed') continue;
+      const material = visibleWalls.has(id) ? stone : exploredStone;
       const center = { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 };
       if (segment) {
         const dx = segment.end.x - segment.start.x;
         const dz = segment.end.z - segment.start.z;
-        addBox(center, Math.hypot(dx, dz), max.y - min.y, segment.thickness, stone, -Math.atan2(dz, dx));
+        addBox(center, Math.hypot(dx, dz), max.y - min.y, segment.thickness, material, -Math.atan2(dz, dx));
       } else {
-        addBox(center, max.x - min.x, max.y - min.y, max.z - min.z, stone);
+        addBox(center, max.x - min.x, max.y - min.y, max.z - min.z, material);
       }
     }
     for (const token of projection.tokens) {

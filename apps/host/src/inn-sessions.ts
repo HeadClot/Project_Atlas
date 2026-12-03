@@ -6,7 +6,7 @@ import {
   innSeatStatuses, innSessionStart, innSessionToken, innSessionView, innSnapshot, uvttMapRequest, uvttPreviewResponse,
 } from '@atlas/protocol';
 import type { FastifyInstance, RawServerBase } from 'fastify';
-import type { Audience, Scene } from '../../../packages/domain/src/scene.ts';
+import type { Audience, Scene, TerrainProjection } from '../../../packages/domain/src/scene.ts';
 import { editMap } from '../../../packages/map-authoring/src/edit.ts';
 import { recordMapEdit, replayMapEdit } from '../../../packages/map-authoring/src/history.ts';
 import { compileUvtt, MapImportError } from '../../../packages/map-authoring/src/uvtt.ts';
@@ -34,9 +34,28 @@ function hash(value: string) {
   return createHash('sha256').update(value).digest('hex');
 }
 
+function rememberTerrain(scene: Scene, seat: Exclude<InnSeat, 'gm'>, memory?: TerrainProjection): TerrainProjection {
+  const view = projectScene(scene, audiences[seat], memory);
+  return {
+    cells: [...view.explored?.cells ?? [], ...view.cells],
+    walls: [...view.explored?.walls ?? [], ...view.walls.filter(wall => wall.stage !== 'destroyed')].slice(-512),
+  };
+}
+
+function prepareExploration(scene: Scene, previous?: Scene): Scene {
+  if (previous?.exploration && scene.cells === previous.cells && scene.walls === previous.walls &&
+      scene.slabs === previous.slabs && scene.tokens === previous.tokens) return scene;
+  const seats = ['scout', 'guide', 'display'] as const;
+  const exploration = Object.fromEntries(seats.map(seat => {
+    const memory = previous && (previous.exploration?.[seat] ?? rememberTerrain(previous, seat));
+    return [seat, rememberTerrain(scene, seat, memory)];
+  }));
+  return { ...scene, exploration };
+}
+
 function sceneView(scene: Scene, seat: InnSeat, key: string) {
   const audience = audiences[seat];
-  const projection = projectScene(scene, audience);
+  const projection = projectScene(scene, audience, scene.exploration?.[seat]);
   const movableTokenIds = projection.tokens.filter(token => {
     if (audience.role === 'gm') return true;
     return audience.role === 'player' && scene.tokens.some(item =>
@@ -71,7 +90,7 @@ function readTokenHash(authorization: string | undefined) {
 export function registerInnSessions<Server extends RawServerBase>(
   app: FastifyInstance<Server>, database: DatabaseSync, now = Date.now,
 ) {
-  const sessions = openInnSessions(database);
+  const sessions = openInnSessions(database, prepareExploration);
   app.register(async function innSessionRoutes(routes) {
     routes.addHook('onRequest', async (_request, reply) => {
       reply.header('Cache-Control', 'no-store');

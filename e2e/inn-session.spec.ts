@@ -56,10 +56,22 @@ test('GM, Guide and display share a live inn and retain it on reload', async ({ 
     await expect(gmDice).toContainText('Guide rolled 1d4');
     await expect(displayDice).not.toContainText('Guide rolled 1d4');
 
+    await guide.getByLabel('Destination').selectOption('balcony');
+    await guide.getByRole('button', { name: 'Move token' }).click();
+    await expect(guideMap.getByText('Dimmed terrain was previously explored.')).toBeVisible();
+
     await guide.reload();
     await expect(guideMap.getByLabel('Floor')).toHaveValue('upper');
     await expect(guideMap.getByText('Guide', { exact: true })).toBeVisible();
     await expect(guideDice).toContainText('Guide rolled 1d4');
+    await guideMap.getByLabel('Floor').selectOption('lower');
+    await expect(guideMap.getByText('None on this floor.')).toBeVisible();
+    await expect(guideMap.getByText('Dimmed terrain was previously explored.')).toBeVisible();
+    if (process.env.ATLAS_TEST_WEBGPU) {
+      await guideMap.getByRole('button', { name: '3D' }).click();
+      await expect(guideMap.getByText('Showing 3D.', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(guideMap.getByLabel('Floor')).toHaveValue('lower');
+    }
 
     await page.reload();
     await page.getByText('Manage seats', { exact: true }).click();

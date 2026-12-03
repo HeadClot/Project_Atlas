@@ -346,6 +346,50 @@ test('only the GM can preview and apply a current map edit, and a preview leaves
   }
 });
 
+test('exploration remembers terrain across restart while unseen walls and tokens stay out of the live view', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'atlas-explored-'));
+  const path = join(directory, 'atlas.sqlite');
+  let app = openHost(path);
+  try {
+    const started = await app.inject({ method: 'POST', url: '/api/inn-sessions', payload: {} });
+    const { gm } = innSessionStart.parse(started.json());
+    const guide = await joinSeat(app, gm, 'guide');
+    const scout = await joinSeat(app, gm, 'scout');
+    const read = async (token: string) => innSessionView.parse((await app.inject({
+      url: '/api/inn-session', headers: authorization(token),
+    })).json());
+    const send = async (token: string, payload: object) => innCommandResponse.parse((await app.inject({
+      method: 'POST', url: '/api/inn-session/commands', headers: authorization(token),
+      payload: { ...payload, commandId: randomUUID(), viewVersion: (await read(token)).viewVersion },
+    })).json()).result;
+    const move = (destinationId: string) => send(guide, { type: 'move', actorId: 'guide', destinationId });
+    expect(await move('stairs')).toBe('applied');
+    expect((await read(guide)).scene.tokens.some(token => token.id === 'scout')).toBe(true);
+    expect(await move('balcony-landing')).toBe('applied');
+    expect(await move('balcony')).toBe('applied');
+    await app.close();
+    app = openHost(path);
+
+    const before = await read(guide);
+    expect(before.scene.tokens.map(token => token.id)).toEqual(['guide']);
+    expect(before.scene.explored?.cells.map(cell => cell.id)).toContain('cellar');
+    expect(before.scene.explored?.walls.find(wall => wall.id === 'stone-south')?.stage).toBe('intact');
+    expect((await read(scout)).scene.explored?.cells.some(cell => cell.id === 'cellar') ?? false).toBe(false);
+    expect(await move('hall')).toBe('unavailable');
+    expect(await send(gm, { type: 'damage-wall', wallId: 'stone-south', damage: 30 })).toBe('applied');
+    expect(await read(guide)).toEqual(before);
+    expect(await move('balcony-landing')).toBe('applied');
+    expect(await move('stairs')).toBe('applied');
+    const revisited = (await read(guide)).scene;
+    expect(revisited.walls.find(wall => wall.id === 'stone-south')?.stage).toBe('destroyed');
+    expect(revisited.explored?.walls.some(wall => wall.id === 'stone-south') ?? false).toBe(false);
+    expect(JSON.stringify(revisited)).not.toMatch(/concealed-loft|loft-keeper|ownerId|gmOnly/);
+  } finally {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test('pre-invite databases keep their live seat credentials after the additive migration', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'atlas-seat-migration-'));
   const path = join(directory, 'atlas.sqlite');

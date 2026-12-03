@@ -84,6 +84,11 @@ current guest credential and any pending invite for that seat.
 
 The inn has two fixed player seats and one table display.
 
+Each player seat remembers previously seen terrain across reloads and
+restarts. The display remembers terrain seen by the party. Dimmed terrain
+shows the last observed layout, including the prior state of out-of-sight
+walls. Creatures and legal movement destinations use current sight.
+
 ### Roll dice
 
 The live table's **Dice log** accepts rolls such as `d20` and `2d6+3`. Pick

@@ -60,6 +60,7 @@ export interface Scene {
   readonly tokens: readonly Token[];
   readonly encounter?: Encounter;
   readonly gridSize?: number;
+  readonly exploration?: Readonly<Record<string, TerrainProjection>>;
   readonly mapHistory?: {
     readonly undo: readonly string[];
     readonly redo: readonly string[];
@@ -71,10 +72,14 @@ export type Audience =
   | { readonly role: 'player'; readonly userId: string }
   | { readonly role: 'display' };
 
-export interface SceneProjection {
+export interface TerrainProjection {
   readonly cells: readonly Pick<Cell, 'id' | 'floorId' | 'position'>[];
   readonly walls: readonly { id: string; bounds: Bounds; segment?: WallSegment; stage: 'intact' | 'damaged' | 'destroyed' }[];
+}
+
+export interface SceneProjection extends TerrainProjection {
   readonly passages: readonly Pick<Passage, 'from' | 'to' | 'kind'>[];
   readonly tokens: readonly Pick<Token, 'id' | 'label' | 'cellId'>[];
   readonly gridSize?: number;
+  readonly explored?: TerrainProjection;
 }

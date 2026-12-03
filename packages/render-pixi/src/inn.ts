@@ -9,8 +9,9 @@ export async function drawInn(canvas: HTMLCanvasElement, projection: SceneProjec
   try {
     const map = new Graphics();
     stage.addChild(map);
-    const floor = projection.cells.filter(cell => cell.floorId === floorId);
-    const cells = new Map(floor.map(cell => [cell.id, cell.position]));
+    const cells = new Map(projection.cells.filter(cell => cell.floorId === floorId).map(cell => [cell.id, cell.position]));
+    const floor = [...projection.cells, ...projection.explored?.cells ?? []].filter(cell => cell.floorId === floorId);
+    const heights = new Set(floor.map(cell => cell.position.y));
     let scale = 0.083;
     let centerX = 230;
     let centerZ = 270;
@@ -27,9 +28,9 @@ export async function drawInn(canvas: HTMLCanvasElement, projection: SceneProjec
     }
     const x = (coordinate: number) => centerX + coordinate * scale;
     const z = (coordinate: number) => centerZ - coordinate * scale;
-    for (const { position } of floor) {
+    for (const { id, position } of floor) {
       map.roundRect(x(position.x) - tileSize / 2, z(position.z) - tileSize / 2, tileSize, tileSize,
-        Math.min(4, tileSize / 4)).fill(0x44544f);
+        Math.min(4, tileSize / 4)).fill(cells.has(id) ? 0x44544f : 0x293635);
     }
     for (const { from, to, kind } of projection.passages) {
       const a = cells.get(from);
@@ -40,14 +41,16 @@ export async function drawInn(canvas: HTMLCanvasElement, projection: SceneProjec
         map.rect(x(landing.x) - 15, z(landing.z) - 15, 30, 30).stroke({ width: 3, color: 0xf2dab4 });
       }
     }
-    for (const { bounds: { min, max }, segment, stage } of projection.walls) {
-      if (stage === 'destroyed' || !floor.some(cell => cell.position.y === min.y)) continue;
+    const visibleWalls = new Set(projection.walls.map(wall => wall.id));
+    for (const { id, bounds: { min, max }, segment, stage } of [...projection.walls, ...projection.explored?.walls ?? []]) {
+      if (stage === 'destroyed' || !heights.has(min.y)) continue;
+      const color = visibleWalls.has(id) ? 0xe4bb8d : 0x716456;
       if (segment) {
         const { start, end, thickness } = segment;
         map.moveTo(x(start.x), z(start.z)).lineTo(x(end.x), z(end.z))
-          .stroke({ width: Math.max(2, thickness * scale), color: 0xe4bb8d });
+          .stroke({ width: Math.max(2, thickness * scale), color });
       } else {
-        map.rect(x(min.x), z(max.z), (max.x - min.x) * scale, (max.z - min.z) * scale).fill(0xe4bb8d);
+        map.rect(x(min.x), z(max.z), (max.x - min.x) * scale, (max.z - min.z) * scale).fill(color);
       }
     }
     for (const token of projection.tokens) {

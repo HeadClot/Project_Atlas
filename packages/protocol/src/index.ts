@@ -13,17 +13,20 @@ const point = z.object({ x: z.int(), y: z.int(), z: z.int() });
 const gridSize = z.int().min(500).max(3000);
 
 export const innStep = z.enum(['arrival', 'breach', 'balcony']);
-export const innSnapshot = z.object({
+const terrainSnapshot = z.object({
   cells: z.array(z.object({ id, floorId: id, position: point })),
-  passages: z.array(z.object({ from: id, to: id, kind: z.enum(['walk', 'stairs']) })),
   walls: z.array(z.object({
     id,
     bounds: z.object({ min: point, max: point }),
     segment: z.object({ start: point, end: point, thickness: z.int().positive() }).optional(),
     stage: z.enum(['intact', 'damaged', 'destroyed']),
   })),
+});
+export const innSnapshot = terrainSnapshot.extend({
+  passages: z.array(z.object({ from: id, to: id, kind: z.enum(['walk', 'stairs']) })),
   tokens: z.array(z.object({ id, label: z.string(), cellId: id })),
   gridSize: gridSize.optional(),
+  explored: terrainSnapshot.optional(),
 });
 
 const uvttPoint = z.object({ x: z.number().min(-10000).max(10000), y: z.number().min(-10000).max(10000) });

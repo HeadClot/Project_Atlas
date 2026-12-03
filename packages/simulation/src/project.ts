@@ -1,7 +1,7 @@
-import type { Audience, Point, Scene, SceneProjection } from '../../domain/src/scene.ts';
+import type { Audience, Point, Scene, SceneProjection, TerrainProjection } from '../../domain/src/scene.ts';
 import { eye, intersectsSegment, intersectsWall, midpoint, passageBlocked } from './spatial.ts';
 
-export function projectScene(scene: Scene, audience: Audience): SceneProjection {
+export function projectScene(scene: Scene, audience: Audience, memory?: TerrainProjection): SceneProjection {
   const isGm = audience.role === 'gm';
   const cellsById = new Map(scene.cells.map(cell => [cell.id, cell]));
   const observers = scene.tokens.flatMap(token => {
@@ -35,5 +35,15 @@ export function projectScene(scene: Scene, audience: Audience): SceneProjection 
   const tokens = scene.tokens
     .filter(token => (isGm || !token.gmOnly) && visibleCells.has(token.cellId))
     .map(({ id, label, cellId }) => ({ id, label, cellId }));
-  return { cells, walls, passages, tokens, ...(scene.gridSize && { gridSize: scene.gridSize }) };
+  const view = { cells, walls, passages, tokens, ...(scene.gridSize && { gridSize: scene.gridSize }) };
+  if (isGm || !memory) return view;
+  const visibleWalls = new Set(walls.map(wall => wall.id));
+  const privateWalls = new Set(scene.walls.filter(wall => wall.gmOnly).map(wall => wall.id));
+  const explored = {
+    cells: memory.cells.filter(cell => !visibleCells.has(cell.id) && !cellsById.get(cell.id)?.gmOnly &&
+      (cellsById.has(cell.id) || !visible(eye(cell.position)))),
+    walls: memory.walls.filter(wall => !visibleWalls.has(wall.id) && !privateWalls.has(wall.id) &&
+      !visible(midpoint(wall.bounds.min, wall.bounds.max), wall.id)),
+  };
+  return explored.cells.length || explored.walls.length ? { ...view, explored } : view;
 }

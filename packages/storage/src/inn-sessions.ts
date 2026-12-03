@@ -18,7 +18,7 @@ type RollEvent = {
 };
 type RollRow = Omit<RollEvent, 'breakdown'> & { seat: Exclude<InnSeat, 'display'>; breakdown: string };
 
-export function openInnSessions(database: DatabaseSync) {
+export function openInnSessions(database: DatabaseSync, prepareScene?: (scene: Scene, previous?: Scene) => Scene) {
   database.exec(`
     CREATE TABLE IF NOT EXISTS inn_session (
       id TEXT PRIMARY KEY,
@@ -160,7 +160,7 @@ export function openInnSessions(database: DatabaseSync) {
   return {
     create(sessionId: string, scene: Scene, gmTokenHash: string) {
       transaction(() => {
-        insertSession.run(sessionId, JSON.stringify(scene));
+        insertSession.run(sessionId, JSON.stringify(prepareScene?.(scene) ?? scene));
         for (const seat of innSeats) {
           insertSeat.run(seat === 'gm' ? gmTokenHash : `${sessionId}:${seat}`, sessionId, seat, seat === 'gm' ? 1 : 0);
         }
@@ -224,7 +224,9 @@ export function openInnSessions(database: DatabaseSync) {
           const row = readMapEvent.get(sessionId, id) as { payload: string } | undefined;
           return row && JSON.parse(row.payload) as MapEvent;
         });
-        if (resolved.scene) updateScene.run(JSON.stringify(resolved.scene), sessionId);
+        if (resolved.scene) {
+          updateScene.run(JSON.stringify(prepareScene?.(resolved.scene, scene) ?? resolved.scene), sessionId);
+        }
         insertReceipt.run(sessionId, seat, commandId, payloadHash, resolved.result);
         if (resolved.mapEvent) writeMapEvent.run(sessionId, seat, commandId, JSON.stringify(resolved.mapEvent));
         if (resolved.roll) {
