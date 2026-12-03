@@ -7,13 +7,16 @@ import {
 } from '@atlas/protocol';
 import type { FastifyInstance, RawServerBase } from 'fastify';
 import type { Audience, Scene, TerrainProjection } from '../../../packages/domain/src/scene.ts';
+import { currentHp, starterHitPoints } from '../../../packages/domain/src/combat.ts';
 import { fogSeats } from '../../../packages/domain/src/fog.ts';
 import { editMap } from '../../../packages/map-authoring/src/edit.ts';
 import { recordMapEdit, replayMapEdit } from '../../../packages/map-authoring/src/history.ts';
 import { compileUvtt, MapImportError } from '../../../packages/map-authoring/src/uvtt.ts';
 import { rollInitiative } from '../../../packages/rules-5e/src/initiative.ts';
+import { rollStrike } from '../../../packages/rules-5e/src/strike.ts';
 import { parseDice, rollDice } from '../../../packages/rules-sdk/src/dice.ts';
 import { projectEncounter, resolveEncounter } from '../../../packages/simulation/src/encounter.ts';
+import { projectCombat, resolveStrike } from '../../../packages/simulation/src/combat.ts';
 import { projectScene } from '../../../packages/simulation/src/project.ts';
 import { changeFog, showRevealedTerrain } from '../../../packages/simulation/src/fog.ts';
 import { resolveScene } from '../../../packages/simulation/src/resolve.ts';
@@ -67,6 +70,7 @@ function sceneView(scene: Scene, seat: InnSeat, key: string) {
   const view = {
     role: audience.role, movableTokenIds, scene: projection,
     encounter: projectEncounter(scene, projection, audience),
+    combat: projectCombat(scene, audience, projection, movableTokenIds),
     ...(audience.role === 'gm' && {
       fog: scene.fog ?? {},
       fogCellIds: scene.cells.filter(cell => !cell.gmOnly).map(cell => cell.id),
@@ -231,6 +235,20 @@ export function registerInnSessions<Server extends RawServerBase>(
         }
         const view = sceneView(scene, seat, token);
         if (view.viewVersion !== viewVersion) return { result: 'stale' };
+        if (intent.type === 'strike') {
+          const updated = resolveStrike(scene, audiences[seat], view.scene, intent.targetId,
+            () => rollStrike(sides => randomInt(1, sides + 1)));
+          return updated ? { result: 'applied', scene: updated } : { result: 'unavailable' };
+        }
+        if (intent.type === 'restore-actor-hp') {
+          const { actorId } = intent;
+          if (seat !== 'gm' || !scene.tokens.some(actor => actor.id === actorId) || currentHp(scene, actorId) === starterHitPoints) {
+            return { result: 'unavailable' };
+          }
+          return { result: 'applied', scene: {
+            ...scene, revision: scene.revision + 1, hitPoints: { ...scene.hitPoints, [actorId]: starterHitPoints },
+          } };
+        }
         if (intent.type === 'set-fog' || intent.type === 'reset-exploration') {
           const updated = seat === 'gm' && changeFog(scene, intent);
           return updated ? { result: 'applied', scene: updated } : { result: 'unavailable' };

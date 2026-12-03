@@ -30,7 +30,7 @@ export function resolveEncounter(
   }
   const activeIndex = (encounter.activeIndex + 1) % encounter.order.length;
   const round = encounter.round + (activeIndex === 0 ? 1 : 0);
-  return { ...scene, revision, encounter: { ...encounter, round, activeIndex } };
+  return { ...scene, revision, encounter: { ...encounter, round, activeIndex, attackUsed: false } };
 }
 
 export function projectEncounter(scene: Scene, projection: SceneProjection, audience: Audience) {

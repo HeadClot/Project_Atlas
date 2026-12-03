@@ -1,4 +1,5 @@
 import type { Audience, Scene } from '../../domain/src/scene.ts';
+import { currentHp } from '../../domain/src/combat.ts';
 import { passageBlocked } from './spatial.ts';
 
 type Command =
@@ -33,6 +34,7 @@ export function resolveScene(scene: Scene, audience: Audience, command: Command)
   const actor = scene.tokens.find(token => token.id === command.actorId);
   if (!actor || audience.role === 'display') return unavailable;
   if (audience.role === 'player' && (actor.gmOnly || actor.ownerId !== audience.userId)) return unavailable;
+  if (audience.role === 'player' && currentHp(scene, actor.id) === 0) return unavailable;
   if (audience.role === 'player' && scene.encounter &&
       scene.encounter.order[scene.encounter.activeIndex]?.actorId !== actor.id) return unavailable;
   const allowedCells = new Set(scene.cells.filter(cell => audience.role === 'gm' || !cell.gmOnly).map(cell => cell.id));

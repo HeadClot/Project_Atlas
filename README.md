@@ -132,6 +132,14 @@ The GM can advance any turn and end the encounter to resume free movement.
 The host saves the active order and round. Hidden participants appear as an
 unrevealed turn until visible to the viewer.
 
+The active combatant can strike a visible participant within one grid cell
+on the same floor if the line of effect is clear. The starter strike is
+d20 + 3 against AC 12, with 1d6 + 2 damage on a hit and a second damage die
+on a critical hit. Each combatant starts at 12 HP. The host saves damage and
+allows one strike per turn. Players see their own HP and whether other
+visible tokens are standing or down. The GM can restore a token to full HP.
+[D&D attack and damage rules](https://www.dndbeyond.com/sources/dnd/br-2024/playing-the-game)
+
 ### Start from a Universal VTT map
 
 Open **Play the inn**, expand **Import a Universal VTT map**, and choose
@@ -154,8 +162,8 @@ then **Apply map edit** to publish it. The host updates movement and sight
 together and asks for a new preview if the live scene has changed.
 
 **Undo map edit** and **Redo map edit** work across reloads and host restarts.
-Atlas keeps up to 20 recent edits eligible for undo. Moving a token or damaging
-a wall closes that edit history. Publishing a new edit after undo starts a
+Atlas keeps up to 20 recent edits eligible for undo. Movement, strikes, and wall
+damage close that edit history. Publishing a new edit after undo starts a
 new branch of edits.
 
 ## Back up and restore the inn

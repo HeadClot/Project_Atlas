@@ -128,6 +128,8 @@ export const innCommand = z.discriminatedUnion('type', [
   z.strictObject({ ...commandFields, type: z.literal('redo-map-edit') }),
   z.strictObject({ ...commandFields, ...fogFields }),
   z.strictObject({ ...commandFields, ...resetFogFields }),
+  z.strictObject({ ...commandFields, type: z.literal('strike'), targetId: commandTarget }),
+  z.strictObject({ ...commandFields, type: z.literal('restore-actor-hp'), actorId: commandTarget }),
 ]);
 
 const innRoll = z.object({
@@ -151,6 +153,18 @@ export const innSessionView = z.object({
   mapHistory: z.object({ canUndo: z.boolean(), canRedo: z.boolean() }).optional(),
   fog: z.partialRecord(innGuestSeat, z.record(commandTarget, z.enum(['reveal', 'conceal']))).optional(),
   fogCellIds: z.array(commandTarget).optional(),
+  combat: z.object({
+    combatants: z.array(z.object({
+      id: commandTarget, label: z.string(), down: z.boolean(), hp: z.int().nonnegative().optional(),
+      maxHp: z.int().positive().optional(),
+    })),
+    attack: z.object({ actorId: commandTarget, targets: z.array(commandTarget) }).nullable(),
+    lastStrike: z.object({
+      actor: z.string(), target: z.string(), face: z.int().min(1).max(20), total: z.int(),
+      outcome: z.enum(['miss', 'hit', 'critical']), damageFaces: z.array(z.int().min(1).max(6)).max(2),
+      damage: z.int().min(0).max(14),
+    }).nullable(),
+  }),
   encounter: z.object({
     round: z.int().positive(),
     activeActorId: commandTarget.nullable(),

@@ -8,6 +8,7 @@ export interface Encounter {
   readonly order: readonly InitiativeEntry[];
   readonly round: number;
   readonly activeIndex: number;
+  readonly attackUsed?: boolean;
 }
 
 export const initiativeLimit = 1000;

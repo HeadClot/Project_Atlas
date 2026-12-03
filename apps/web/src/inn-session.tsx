@@ -5,6 +5,7 @@ import type { FormEvent } from 'react';
 import type { EncounterCommand } from '../../../packages/domain/src/encounter.ts';
 import { floorLabels, InnMap } from './inn-demo.tsx';
 import { InnDice } from './inn-dice.tsx';
+import { InnCombat } from './inn-combat.tsx';
 import { InnEncounter } from './inn-encounter.tsx';
 import { InnFog } from './inn-fog.tsx';
 import { InnMapImport } from './inn-map-import.tsx';
@@ -17,6 +18,8 @@ type Intent = Pick<Extract<Command, { type: 'move' }>, 'type' | 'actorId' | 'des
   | Pick<Extract<Command, { type: 'damage-wall' }>, 'type' | 'wallId' | 'damage'>
   | Pick<Extract<Command, { type: 'roll-dice' }>, 'type' | 'notation' | 'audience'>
   | EncounterCommand
+  | { type: 'strike'; targetId: string }
+  | { type: 'restore-actor-hp'; actorId: string }
   | ReturnType<typeof innFogAction.parse>
   | { type: 'undo-map-edit' | 'redo-map-edit' }
   | ReturnType<typeof innMapEdit.parse>;
@@ -282,7 +285,9 @@ function LiveInn({ token }: { token: string }) {
     : 'ground';
   const floor = floorChoice?.actorFloor === actorFloor ? floorChoice.floor : actorFloor;
   const canAct = connected && !pending;
-  const canMove = canAct && (!view?.encounter || view.role === 'gm' || view.encounter.activeActorId === actor?.id);
+  const canMove = canAct && (view?.role === 'gm' ||
+    (!view?.combat.combatants.some(token => token.id === actor?.id && token.down) &&
+      (!view?.encounter || view.encounter.activeActorId === actor?.id)));
 
   function damageWall(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -345,6 +350,7 @@ function LiveInn({ token }: { token: string }) {
       {view && <InnDice rolls={view.rolls} disabled={!canAct} onRoll={view.role === 'display' ? undefined :
         (notation, audience) => submit({ type: 'roll-dice', notation, audience })} />}
       {view && <InnEncounter view={view} disabled={!canAct} submit={submit} />}
+      {view && <InnCombat view={view} disabled={!canAct} submit={submit} />}
     </>
   );
 }

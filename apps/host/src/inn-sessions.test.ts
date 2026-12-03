@@ -107,7 +107,9 @@ test('an inn command commits once, persists across reopen, and exposes only each
     expect(breached.scene.tokens.map(token => token.id)).toEqual(['scout', 'sentry']);
     expect(breached.scene.walls.find(wall => wall.id === 'stone-south')?.stage).toBe('destroyed');
     expect(breached.scene.passages).toContainEqual({ from: 'hall', to: 'store', kind: 'walk' });
-    expect(JSON.stringify(breached)).not.toMatch(/loft-keeper|concealed-loft|player-one|maxHp|revision/i);
+    expect(JSON.stringify(breached)).not.toMatch(/loft-keeper|concealed-loft|player-one|revision/i);
+    expect(JSON.stringify(breached.scene)).not.toMatch(/maxHp/i);
+    expect(breached.combat.combatants.find(actor => actor.id === 'sentry')?.hp).toBeUndefined();
   } finally {
     await app.close();
     rmSync(directory, { recursive: true, force: true });
