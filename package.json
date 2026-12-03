@@ -10,12 +10,13 @@
     "dev": "corepack pnpm --parallel --filter @atlas/host --filter @atlas/web dev",
     "dev:host": "corepack pnpm --filter @atlas/host dev",
     "dev:web": "corepack pnpm --filter @atlas/web dev",
+    "start": "node apps/host/src/server.ts --serve-web",
     "typecheck": "tsc --noEmit && corepack pnpm --filter @atlas/web typecheck",
     "build": "corepack pnpm typecheck && corepack pnpm --filter @atlas/web build",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:e2e": "playwright test",
-    "check": "corepack pnpm lint && corepack pnpm test && corepack pnpm build && corepack pnpm test:e2e"
+    "test:e2e": "corepack pnpm --filter @atlas/web build && playwright test",
+    "check": "corepack pnpm lint && corepack pnpm test && corepack pnpm typecheck && corepack pnpm test:e2e"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

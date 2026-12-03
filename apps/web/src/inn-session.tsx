@@ -22,6 +22,15 @@ function sessionHref(token: string) {
   return `/inn#${token}`;
 }
 
+function commandId() {
+  // getRandomValues also works in the trusted LAN HTTP mode.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function InnSession() {
   const [fragment, setFragment] = useState(() => window.location.hash.slice(1));
   const [starting, setStarting] = useState(false);
@@ -58,6 +67,7 @@ export function InnSession() {
   return (
     <>
       <a href="/">Back to Project Atlas</a>
+      {!window.isSecureContext && <p>This connection is unencrypted. Use it only on a trusted local network.</p>}
       {invite !== undefined ? <JoinInn key={invite} invite={invite} onJoin={() => setFragment('seat')} /> :
         token ? <LiveInn key={token} token={token} /> : (
         <section className="inn" aria-labelledby="inn-lobby">
@@ -152,7 +162,7 @@ function LiveInn({ token }: { token: string }) {
 
   function submit(intent: Intent) {
     if (!view || pending || !connected) return;
-    void send({ ...intent, commandId: crypto.randomUUID(), viewVersion: view.viewVersion });
+    void send({ ...intent, commandId: commandId(), viewVersion: view.viewVersion });
   }
 
   const actors = view?.scene.tokens.filter(item => view.movableTokenIds.includes(item.id)) ?? [];

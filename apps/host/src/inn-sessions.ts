@@ -4,7 +4,7 @@ import {
   innCommand, innCommandResponse, innGuestAccess, innGuestSeat, innInvite, innInviteRedemption,
   innSeatStatuses, innSessionStart, innSessionToken, innSessionView,
 } from '@atlas/protocol';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, RawServerBase } from 'fastify';
 import type { Audience, Scene } from '../../../packages/domain/src/scene.ts';
 import { projectScene } from '../../../packages/simulation/src/project.ts';
 import { resolveScene } from '../../../packages/simulation/src/resolve.ts';
@@ -51,7 +51,9 @@ function readTokenHash(authorization: string | undefined) {
   return token && hash(token);
 }
 
-export function registerInnSessions(app: FastifyInstance, database: DatabaseSync, now = Date.now) {
+export function registerInnSessions<Server extends RawServerBase>(
+  app: FastifyInstance<Server>, database: DatabaseSync, now = Date.now,
+) {
   const sessions = openInnSessions(database);
   app.register(async function innSessionRoutes(routes) {
     routes.addHook('onRequest', async (_request, reply) => {

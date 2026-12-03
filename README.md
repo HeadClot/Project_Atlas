@@ -27,7 +27,35 @@ renderer-switch and device-loss test with Chromium's software GPU.
 See [the geometry decision](docs/adr/002-inn-geometry.md) and
 [the renderer boundary](docs/adr/003-inn-renderers.md) for the prototype scope.
 
-## Play the inn locally
+## Run the built host
+
+Run `corepack pnpm build` once, then `corepack pnpm start` to serve the web
+client and API from one process. Open `http://127.0.0.1:3001/`. Starting the
+built host needs no internet after dependencies and the build are in place.
+
+For a trusted local network, set `ATLAS_LAN_ADDRESS` to the private IPv4
+address assigned to the host PC. Set `ATLAS_TLS_CERT` and `ATLAS_TLS_KEY` to
+the PEM certificate chain and private key. Use a certificate trusted by the
+joining browsers with a matching IP or DNS name. If using a DNS name, set
+`ATLAS_LAN_HOSTNAME` to that name and make it resolve to the private address
+on each device. Open the printed URL on the host PC and share its invite
+links with guests. `ATLAS_HOST_PORT` overrides the default port of 3001.
+
+For a trusted-network HTTP test on Windows PowerShell, substitute the host's
+private IPv4 address and run:
+
+```powershell
+$env:ATLAS_LAN_ADDRESS = '192.168.1.23'
+$env:ATLAS_ALLOW_INSECURE_LAN = '1'
+corepack pnpm start
+```
+
+HTTP carries credentials unencrypted. Browsers that require a secure context
+for WebGPU use Pixi 2D. If the host firewall blocks another device, allow the
+selected TCP port on the private network. The current host is for local and
+trusted LAN play.
+
+## Play the inn
 
 1. Open the web shell and choose **Play the inn**, then **Start inn session**.
 2. Open **Manage seats**, issue invitations for the Guide, Scout, and table
@@ -50,6 +78,5 @@ replaces the previous unclaimed link. When a replacement claims an invite for
 an active seat, the old credential loses access. **Revoke** cancels both the
 current guest credential and any pending invite for that seat.
 
-This milestone runs on loopback with two fixed player seats. LAN/WAN access
-remains future host work.
+The inn has two fixed player seats and one table display.
 

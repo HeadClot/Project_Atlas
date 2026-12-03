@@ -1,10 +1,10 @@
 import { innSnapshot, innStep } from '@atlas/protocol';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, RawServerBase } from 'fastify';
 import { projectScene } from '../../../packages/simulation/src/project.ts';
 import { resolveScene } from '../../../packages/simulation/src/resolve.ts';
 import { createInn } from '../../../packages/test-fixtures/src/inn.ts';
 
-export function registerInnDemo(app: FastifyInstance) {
+export function registerInnDemo<Server extends RawServerBase>(app: FastifyInstance<Server>) {
   app.get('/api/demo/inn/:step', async (request, reply) => {
     const { step } = request.params as { step: string };
     const selected = innStep.safeParse(step);
